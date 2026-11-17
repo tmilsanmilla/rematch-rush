@@ -127,15 +127,13 @@ export function initPixelAccountUI({
 
   async function refresh() {
     const current = ++generation;
-    cancelExpiry();
-    available = false;
-    authenticated = false;
-    firstConnections = false;
-    ongoingEnrollment = discoveryReady = false;
+    // A recheck must not discard a still-live confirmed session while the
+    // network is slow or briefly offline. Only server denial/expiry signs out.
+    const checkStarted=now();
+    const hadSession = authenticated;
+    if (!hadSession) { available = false; name.textContent = ''; }
     confirmingCreate = false;
-    busy = false;
-    name.textContent = '';
-    render('');
+    render();
     try {
       const result = await request('session');
       if (disposed || current !== generation) return;
@@ -144,10 +142,12 @@ export function initPixelAccountUI({
       ongoingEnrollment = result.ongoingEnrollment === true;
       const discoveryExpiry = Date.parse(result.discoveryExpiresAt);
       discoveryReady = ongoingEnrollment && result.discoveryReady === true && Number.isFinite(discoveryExpiry) && discoveryExpiry > now() && discoveryExpiry - now() <= MAX_SESSION_MS;
-      if (!available) return render('');
+      if (!available) { if(hadSession&&authenticated){available=true;return render('Account check is temporarily unavailable. Your original session expiry is unchanged.');}return render(''); }
       const expiry = typeof result.sessionExpiresAt === 'number' ? result.sessionExpiresAt : Date.parse(result.sessionExpiresAt);
-      const remaining = expiry - now();
+      const serverNow = typeof result.serverNow === 'number' && Number.isFinite(result.serverNow) ? result.serverNow : now();
+      const remaining = expiry - serverNow - Math.max(0,now()-checkStarted);
       authenticated = result.authenticated === true && Number.isFinite(remaining) && remaining > 0 && remaining <= MAX_SESSION_MS;
+      cancelExpiry();
       if (authenticated) {
         name.textContent = typeof result.profile?.displayName === 'string' ? result.profile.displayName.trim().slice(0, 80) || 'Pixel player' : 'Pixel player';
         render(uncertain ? 'You have returned to your Rematch account. Your device player profile stays separate.' : 'Signed in to Rematch. Your device player profile stays separate.');
@@ -155,6 +155,7 @@ export function initPixelAccountUI({
         expiryTimer = setTimer(() => { if (!disposed && session === sessionVersion) expireSession(); }, remaining);
         onSessionChange();
       } else {
+        name.textContent = ''; if(hadSession)onSessionChange();
         if(discoveryReady&&notice==='discovered'&&!uncertain)confirmingCreate=true;
         if (discoveryReady) { const session = sessionVersion; expiryTimer = setTimer(() => { if (!disposed && session === sessionVersion) { discoveryReady = false; confirmingCreate = false; render('Identity confirmation expired. Identify with Pixel Pulse again.'); } }, discoveryExpiry - now()); }
         render(noticeText || (result.authenticated === true ? 'Continue again to confirm your current Rematch session.' :
@@ -162,9 +163,8 @@ export function initPixelAccountUI({
       }
     } catch {
       if (!disposed && current === generation) {
-        available = false;
-        authenticated = false;
-        render('');
+        if (hadSession && authenticated) render('Account check interrupted. Your confirmed session remains active until its original expiry.');
+        else { available = false; authenticated = false; render(''); }
       }
     }
   }

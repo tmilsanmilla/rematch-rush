@@ -204,9 +204,9 @@ test('every spin result has Spin again and retains equip and roster controls, in
     assert.match(result, /data-action="spin-again"[^>]*>Spin again/);
     assert.match(result, /data-action="equip-reveal"/);
     assert.match(result, /Back to the roster/);
-    assert.ok(result.includes(`$${500-35*(spin+1)} remaining`));
+    assert.match(result,/Free spins · unlimited/);
     assert.equal(app.node('#modal .modal-close').disabled, false);
-    assert.equal(app.node('#spins-count').textContent, `$${500-35*(spin+1)}`);
+    assert.equal(app.node('#spins-count').textContent,'∞');
     if (spin > 0) assert.match(result, /Duplicate character/);
     if (spin < 4) {
       await app.spin();
@@ -494,11 +494,11 @@ test('normal and lucky spin tiers use the exact Arrival of the Best odds', async
   }
   app.accountChange({account:{accountId:'10000000-0000-4000-8000-000000000001',profile:normaliseProgress({money:500,xp:11900})},pending:false});await app.spin(true); app.finishSpin();
   const html=app.node('#modal-content').innerHTML;
-  assert.match(html,/\$[0-9]+ remaining/);
+  assert.match(html,/Free spins · unlimited/);
   assert.match(html,/data-action="spin-again" data-spin="lucky"/);
   assert.doesNotMatch(html,/>COMMON</);
   await app.spin(true);app.finishSpin();
-  assert.match(app.node('#modal-content').innerHTML,/\$[0-9]+ remaining/);
+  assert.match(app.node('#modal-content').innerHTML,/Free spins · unlimited/);
 });
 
 test('match selection separates offline bot matches from queued online matches and code rooms', async () => {
@@ -709,19 +709,19 @@ test('replay UI uses the engine permission so offline humans can skip bot goals'
  const match=state(); Object.assign(match,{phase:'replay',scorer:1,scorerTeam:1}); app.updateHUD(match);
  assert.equal(app.node('#skip-replay').hidden,false); allowed=false; app.updateHUD(match); assert.equal(app.node('#skip-replay').hidden,true);
 });
-test('Flow menu describes all20 real effects, exact prices and level15 lock without spending guest money',()=>{const app=appHarness({money:100});app.click('flows');const html=app.node('#modal-content').innerHTML;assert.match(html,/FIND YOUR FLOW/);assert.match(html,/\$26\.25/);assert.match(html,/\$71\.25/);assert.match(html,/level 15/);for(const f of FLOW_ROSTER)assert.ok(html.includes(f.name));assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#wallet-balance').hidden,true);assert.match(html,/Sign in to earn game money/);assert.match(html,/data-action="flow-spin"[^>]*disabled/);});
+test('Flow menu describes all23 real effects and unlimited free spins without spending guest money',()=>{const app=appHarness({money:100});app.click('flows');const html=app.node('#modal-content').innerHTML;assert.match(html,/FIND YOUR FLOW/);assert.match(html,/FREE ∞/);assert.match(html,/Money and XP are paused/);for(const f of FLOW_ROSTER)assert.ok(html.includes(f.name));assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#wallet-balance').hidden,true);assert.doesNotMatch(html,/data-action="flow-spin"[^>]*disabled/);});
 
 test('account control renders a circular pixel initial and exposes persistent avatar controls and Pixel linking',()=>{const app=appHarness({name:'Raven',settings:{avatarColor:'#2e5195',avatarFont:'pixel'}});assert.match(app.node('#profile-avatar').innerHTML,/<rect/);assert.equal(app.node('#profile-avatar').style.backgroundColor,'#2e5195');app.click('profile');const html=app.node('#modal-content').innerHTML;assert.match(html,/Circle color/);assert.match(html,/Initial font/);assert.match(html,/Link account to Pixel Pulse/);assert.match(html,/Highly recommended/);assert.match(html,/Save on this device/);app.click('settings');assert.match(app.node('#modal-content').innerHTML,/Guest progress and preferences are saved only on this device/);});
 
-test('account data never overwrites the guest device save, and failed sync does not masquerade as guest mode',()=>{const app=appHarness({name:'Guest',money:77}),before=app.storageWrites.length,account={accountId:'10000000-0000-4000-8000-000000000001',profile:normaliseProgress({money:88,settings:{name:'Account player',avatarColor:'#2e5195',avatarFont:'pixel'}})};app.accountChange({account,pending:false});assert.equal(app.node('#wallet-balance').textContent,'$88 · ACCOUNT');assert.equal(app.node('#profile-avatar').style.backgroundColor,'#2e5195');assert.equal(app.storageWrites.length,before);app.accountChange({account,pending:false,lastError:'Account sync unavailable'});assert.equal(app.node('#wallet-balance').textContent,'$88 · ACCOUNT');assert.equal(app.node('#account-save-status').hidden,false);assert.equal(app.storageWrites.length,before);app.accountChange({account:null,pending:false});assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#wallet-balance').hidden,true);assert.equal(app.node('#profile-name').textContent,'Guest');const saved=JSON.parse(app.storageWrites.at(-1)[1]);assert.equal(saved.money,77);assert.equal(saved.name,'Guest');});
+test('account data never overwrites the guest device save, and failed sync does not masquerade as guest mode',()=>{const app=appHarness({name:'Guest',money:77}),before=app.storageWrites.length,account={accountId:'10000000-0000-4000-8000-000000000001',profile:normaliseProgress({money:88,settings:{name:'Account player',avatarColor:'#2e5195',avatarFont:'pixel'}})};app.accountChange({account,pending:false});assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#profile-avatar').style.backgroundColor,'#2e5195');assert.equal(app.storageWrites.length,before);app.accountChange({account,pending:false,lastError:'Account sync unavailable'});assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#account-save-status').hidden,false);assert.equal(app.storageWrites.length,before);app.accountChange({account:null,pending:false});assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#wallet-balance').hidden,true);assert.equal(app.node('#profile-name').textContent,'Guest');const saved=JSON.parse(app.storageWrites.at(-1)[1]);assert.equal(saved.money,77);assert.equal(saved.name,'Guest');});
 
-test('guest currency stays inaccessible even with an old device balance and direct purchase actions',async()=>{
+test('guest spins are free while old device money remains inaccessible',async()=>{
  const app=appHarness({money:9999,xp:11900});await app.spin();await app.spinFlow('normal');
- assert.equal(app.accountMutations.length,0);assert.equal(app.getProfile().money,9999);assert.equal(app.node('#wallet-balance').hidden,true);assert.equal(app.node('#spin-button').disabled,true);assert.equal(app.node('[data-action="lucky-spin"]').disabled,true);assert.equal(app.node('#spins-count').textContent,'Account only');assert.match(app.node('#toast').textContent,/Sign in/);
+ assert.equal(app.accountMutations.length,0);assert.equal(app.getProfile().money,9999);assert.equal(app.node('#wallet-balance').hidden,true);assert.equal(app.node('#spin-button').disabled,false);assert.equal(app.node('[data-action="lucky-spin"]').disabled,false);assert.equal(app.node('#spins-count').textContent,'∞');
 });
-test('guest match settlement keeps XP but awards no game money and does not alter the old device balance',async()=>{
+test('guest match settlement pauses new XP/money while preserving old balances',async()=>{
  const app=appHarness({money:77});app.setReceipt({id:'guest-no-currency',account:false,settled:false,character:'none',format:'bot-standard'});
- await app.settleRound({score:[1,0],players:[{id:0,stats:{xp:100,goals:1}}]});assert.equal(app.getProfile().money,77);assert.equal(app.getProfile().xp,100);assert.equal(app.accountMutations.length,0);assert.doesNotMatch(app.node('#match-earnings').textContent,/\$/);assert.match(app.node('#match-earnings').textContent,/Sign in to earn game money/);
+ await app.settleRound({score:[1,0],players:[{id:0,stats:{xp:100,goals:1}}]});assert.equal(app.getProfile().money,77);assert.equal(app.getProfile().xp,0);assert.equal(app.accountMutations.length,0);assert.doesNotMatch(app.node('#match-earnings').textContent,/\$/);assert.match(app.node('#match-earnings').textContent,/Money and XP are paused/);
 });
 
 test('Settings and How to Play expose only the fixed Rematch problem-report URL, with no account details or provider selector',()=>{

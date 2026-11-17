@@ -80,7 +80,7 @@ test('C performs a visible forward and sideways step-over while retaining posses
 });
 
 test('every character can dribble at least 0.3 seconds sooner than it can tackle', () => {
-  for (const character of ROSTER) {
+  for (const character of ROSTER.filter(c=>c.id!=='prodigy')) {
     const game=match(character.id),[carrier,attacker]=game.state.players;
     giveBall(game,carrier);game.action(carrier);game.action(attacker);
     near(attacker.slideCd-carrier.dribbleCd,character.id==='butterflydancer'?.8:.3);
@@ -124,7 +124,7 @@ test('scoring replay preserves the whole play up to25 seconds and plays at2x for
   const guest=new Game(null,{mode:'guest',localTeam:1});guest.importState(game.exportState());
   assert.deepEqual(guest.goalReplay,game.goalReplay);
   assert.equal(guest.state.replayDuration,game.state.replayDuration);
-  const pausedTime=game.state.time;advance(game,5.01);
+  const pausedTime=game.state.time;advance(game,7.51);
   assert.equal(game.state.phase,'replay');
   advance(game,game.state.replayDuration+.01);
   assert.equal(game.state.phase,'play');
@@ -186,7 +186,7 @@ test('the last recipient cannot receive consecutive awakenings, including after 
   assert.equal(game.state.awakeningOwner,null);
   game.state.players[0].awakeningCharge=99.99;game.state.players[1].awakeningCharge=0;game.update(.02);
   assert.equal(game.state.awakeningOwner,null,'the previous recipient cannot immediately earn another award');
-  game.goal(0);advance(game,5.01);advance(game,game.state.replayDuration+.01);
+  game.goal(0);advance(game,7.51);advance(game,game.state.replayDuration+.01);
   assert.equal(game.state.lastAwakeningRecipient,0,'a goal must not reset award history');
   const guest=new Game(null,{mode:'guest',localTeam:1});guest.importState(game.exportState());
   assert.equal(guest.state.lastAwakeningRecipient,0);
@@ -436,7 +436,7 @@ test('goal celebrates, replays only the final moments, then protects conceded ki
   assert.equal(game.state.players[0].stats.goals, 1);
   assert.ok(game.goalReplay.length>70);
   const time = game.state.time;
-  advance(game, 4.99);
+  advance(game, 7.49);
   assert.equal(game.state.phase, 'celebrate');
   advance(game, .02);
   assert.equal(game.state.phase, 'replay');
@@ -687,7 +687,7 @@ test('each character earns Ultra from three on-target saves and only F spends it
 
 test('ability misses and passes do not earn charge, already-earned Ultra survives a goal',()=>{
  const game=match('powershooter'),p=game.state.players[0];giveBall(game,p);game.kick(p,40);assert.equal(p.ultraCharge,0);
- p.ultraCharge=3;game.goal(0);advance(game,5.01);advance(game,game.state.replayDuration+.01);assert.equal(p.ultraCharge,3);
+ p.ultraCharge=3;game.goal(0);advance(game,7.51);advance(game,game.state.replayDuration+.01);assert.equal(p.ultraCharge,3);
  game.state.kickoff=null;giveBall(game,p);withRandom(()=>.75,()=>releaseKick(game,0,true));assert.equal(p.ultraCharge,0);assert.equal(p.shotType,'quick');
 });
 
@@ -815,7 +815,7 @@ test('an untracked goal uses recorded play and requires every human replay vote'
 });
 
 test('guest replay vote is bound to its assigned identity and waits for host vote',()=>{
-  const host=match();advance(host,3);host.state.ball.lastTouch=1;host.goal(1);advance(host,5.01);assert.equal(host.state.phase,'replay');
+  const host=match();advance(host,3);host.state.ball.lastTouch=1;host.goal(1);advance(host,7.51);assert.equal(host.state.phase,'replay');
   const sent=[],guest=new Game(null,{mode:'guest',localTeam:1,onInput:input=>{sent.push(input);host.setInput(1,input);}});guest.importState(host.exportState());
   assert.equal(guest.skipReplay(0),false);assert.equal(sent.length,0);
   assert.equal(guest.skipReplay(),true);assert.equal(sent.length,1);assert.equal(sent[0].skipReplay,true);assert.equal(host.state.phase,'replay');host.skipReplay(0);

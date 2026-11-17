@@ -1,6 +1,6 @@
 // Presentation only: deterministic views never change possession or match RNG.
 const TAU=Math.PI*2,clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*clamp(t);
-const themes={manmarker:['#ffe45e','radar'],ice:['#8ceaff','frost'],powershooter:['#ff923d','lightning'],ninja:['#75ff98','shadow'],playmaker:['#5eabff','binary'],falcon:['#d3dde7','wings'],streetdribbler:['#c17aff','street'],magician:['#ff84cf','magic'],trapper:['#5eabff','geometry'],serpent:['#75ff98','serpent'],butterflydancer:['#ffe45e','butterfly'],supersonic:['#ff4165','speed'],emperor:['#65a5ff','royal'],malicia:['#ffe45e','halo'],raven:['#ad85ff','crow']};
+const themes={chameleon:['#bc77ff','geometry'],impulsive:['#58eaff','lightning'],prodigy:['#ff579c','binary'],manmarker:['#ffe45e','radar'],ice:['#8ceaff','frost'],powershooter:['#ff923d','lightning'],ninja:['#75ff98','shadow'],playmaker:['#5eabff','binary'],falcon:['#d3dde7','wings'],streetdribbler:['#c17aff','street'],magician:['#ff84cf','magic'],trapper:['#5eabff','geometry'],serpent:['#75ff98','serpent'],butterflydancer:['#ffe45e','butterfly'],supersonic:['#ff4165','speed'],emperor:['#65a5ff','royal'],malicia:['#ffe45e','halo'],raven:['#ad85ff','crow']};
 function seedOf(s){let n=2166136261;for(const c of s)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0;}
 export function awakeningScene(p,{title='Awakening',slot=-1,kind='',intro=false}={}){
  const id=`${p.character}:${p.dlsi?.awakening?'dlsi':'base'}:${slot}:${title}`,seed=seedOf(id),[color,theme]=themes[p.character]||['#ffe45e','street'];

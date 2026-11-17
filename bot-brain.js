@@ -1,4 +1,4 @@
-import { ROSTER, getSkills } from './characters.js?v=12';
+import { ROSTER, getSkills } from './characters.js?v=13';
 
 const FIELD = { left: 70, right: 1130, top: 65, bottom: 635, goalTop: 260, goalBottom: 440 };
 const MID = { x: 600, y: 350 };
@@ -55,6 +55,9 @@ function canUse(c, slot) {
   const { p, own, mate, enemy, enemyCarrier, carrier, ahead, loose, airborne, distance, enemyDistance, goalDistance, recentShot, ownHalf, held, b, game } = c;
   const a = p.ability || {}, awake = p.awakened && p.awakeningLeft > 0, range = goalDistance <= 680;
   switch (p.character) {
+    case 'chameleon':return slot===0?!a.duoSelecting&&!a.duoConnection:slot===1?!awake:slot===2?awake?own:!a.duoDefensive?own:own||!!enemyCarrier:false;
+    case 'impulsive':return slot===0?own&&(!awake||!!mate):slot===1?own||!!enemyCarrier&&enemyDistance<150:slot===2&&own;
+    case 'prodigy':return slot===0?own?!!mate:!!enemyCarrier&&enemyDistance<game.width/4:slot===1?own:slot===2?awake?b.owner==null&&b.lastKickTeam===p.team:own:slot===3&&awake&&own&&!!ahead;
     case 'malicia':return slot===0?own&&!!mate:slot===1?!own||goalDistance>180:slot===2&&awake&&!!enemyCarrier;
     case 'raven':return slot===0?own:slot===1?awake?airborne:!a.crowTheft:slot===2&&awake&&own&&range;
     case 'manmarker': return slot === 0 ? !own && !!enemyCarrier && enemyDistance < 240 : slot === 1 ? !!enemy && enemyDistance < 260 && !(a.markLeft > 0) : slot === 2 && awake && !own && !!enemyCarrier && enemyDistance < 295;

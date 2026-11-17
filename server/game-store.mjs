@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {assertTargetConfig} from './pixel-target.mjs';
-import {normaliseProgress,splitGameMoney,joinGameMoney,stageLeaderboard,STYLE_IDS} from '../progression.js';
+import {PRODIGY_EVENT,normaliseProgress,splitGameMoney,joinGameMoney,stageLeaderboard,STYLE_IDS} from '../progression.js';
 const require=createRequire(import.meta.url),deny=()=>{throw Object.assign(new Error('Game storage is not ready.'),{status:503});};
 export const GAME_TABLES=Object.freeze(['schema_meta','profiles','matches','operations','league_stages','league_points','admins','bans','appeals','admin_audit']);
 const date=v=>new Date(v).getTime();
@@ -19,7 +19,24 @@ export function createGameStore(config,{history,PoolClass}={}){
   const tables=(await c.query(`SELECT c.relname,c.relkind,c.relowner::regrole::text AS owner,EXISTS(SELECT 1 FROM aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee=0) AS public_acl,EXISTS(SELECT 1 FROM pg_trigger t WHERE t.tgrelid=c.oid AND NOT t.tgisinternal) AS triggers,EXISTS(SELECT 1 FROM pg_rewrite w WHERE w.ev_class=c.oid) AS rules FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='rematch_game' AND c.relkind IN('r','v','m','f','p') ORDER BY c.relname`)).rows;
   if(tables.length!==GAME_TABLES.length||tables.some(t=>!GAME_TABLES.includes(t.relname)||t.relkind!=='r'||t.owner===config.pins.role||t.public_acl||t.triggers||t.rules))deny();
  }
- async function leader(c){const stage=(await c.query("SELECT starts_at,ends_at FROM rematch_game.league_stages WHERE id='stage-1'")).rows[0];if(!stage)deny();const totals=Object.fromEntries((await c.query("SELECT character_id,SUM(points)::text AS points FROM rematch_game.league_points WHERE stage_id='stage-1' GROUP BY character_id")).rows.map(r=>[r.character_id,Number(r.points)]));const now=date((await c.query('SELECT clock_timestamp() AS now')).rows[0].now);return stageLeaderboard(STYLE_IDS,totals,new Date(stage.starts_at).toISOString(),now);}
+ async function leader(c){
+  const start=PRODIGY_EVENT.leagueStartsAt;
+  const rows=(await c.query(`SELECT character_id,COALESCE(SUM(
+   10*LEAST(100,COALESCE((result->'stats'->>'goals')::integer,0))+
+   5*LEAST(100,COALESCE((result->'stats'->>'assists')::integer,0))+
+   3*LEAST(500,COALESCE((result->'stats'->>'steals')::integer,0))+
+   LEAST(500,COALESCE((result->'stats'->>'ankleBreaks')::integer,0))+
+   LEAST(100,COALESCE((result->'stats'->>'awakenings')::integer,0))+
+   CASE WHEN state='finished' THEN 5 ELSE 0 END),0)::text AS points
+   FROM rematch_game.matches WHERE finished_at >= $1::timestamptz
+   AND finished_at < $1::timestamptz+interval '14 days'
+   AND state IN ('finished','opponent-left') AND character_id<>'none'
+   AND format NOT IN ('custom','bot-penalty','penalties-1v1')
+   GROUP BY character_id`,[start])).rows;
+  const now=date((await c.query('SELECT clock_timestamp() AS now')).rows[0].now);
+  return stageLeaderboard(STYLE_IDS,Object.fromEntries(rows.map(r=>[r.character_id,Number(r.points)])),start,now);
+ }
+
  async function operation(tokenHash,work,anonymous=false){let c,began=false,commitSent=false;try{
   c=await pool.connect();await c.query('BEGIN');began=true;await c.query("SET LOCAL statement_timeout='5000ms'");await c.query("SET LOCAL lock_timeout='3000ms'");await verify(c);
   await c.query('SELECT pg_advisory_xact_lock(1919249761,1734438245)');

@@ -128,7 +128,7 @@ export function createPixelHandler({ getDependencies, origin = SITE_ORIGIN, loca
         const saved = token ? await store.getSession({ tokenHash: hash(token) }) : null;
         const expiry = Date.parse(saved?.expiresAt);
         if (!saved || !Number.isFinite(expiry) || expiry <= clock() || expiry > clock() + 300_000) return json({ available: true, authenticated: false, firstConnections, ...discoveryStatus }, 200, token ? [clearSession()] : []);
-        return json({ available: true, authenticated: true, firstConnections, ...discoveryStatus, profile: { displayName: saved.displayName }, sessionExpiresAt: saved.expiresAt });
+        return json({ available: true, authenticated: true, firstConnections, ...discoveryStatus, profile: { displayName: saved.displayName }, sessionExpiresAt: saved.expiresAt, serverNow: clock() });
       }
       if (start || create || discover) {
         // Reuse the opaque admission secret so logout can atomically cancel

@@ -277,7 +277,7 @@ test('synthetic bound return preserves original account/progress/roles and store
   assert.deepEqual(h.binding, h.originalBinding);
   const sessionResponse = await h.handle(request(`${prefix}/session`, { cookie: cookieHeader(SESSION_COOKIE, token) }));
   assert.deepEqual(await sessionResponse.json(), { available: true, authenticated: true, firstConnections: false,
-    profile: { displayName: 'Original player' }, sessionExpiresAt: h.identity.identityExpiresAt });
+    profile: { displayName: 'Original player' }, sessionExpiresAt: h.identity.identityExpiresAt, serverNow: baseTime });
   assert.equal(cookies(sessionResponse).length, 0);
   assertCommonHeaders(sessionResponse);
 });

@@ -1,4 +1,4 @@
-import {awakeningScene} from './awakening-scenes.js?v=1';
+import {awakeningScene} from './awakening-scenes.js?v=2';
 // Optional, individually unlocked variants. The ordinary character implementation
 // remains the fallback for every unselected move and awakening.
 const C={manmarker:'#ffe45e',powershooter:'#ff923d',playmaker:'#5eabff',streetdribbler:'#c17aff',supersonic:'#ff4165'};

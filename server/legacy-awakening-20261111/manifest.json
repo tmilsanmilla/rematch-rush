@@ -1,0 +1,15 @@
+{
+  "engine": "awakening-variety-20261111",
+  "files": {
+    "game.js": "a9bd9e4c3179a2ce9581d60cc7185046635b18f11183e1aafa6b608fbe705220",
+    "characters.js": "1ba37149ec4ae2021f2ef80638cd446e00d22155af6a5e9443eacf3e41155e86",
+    "bot-brain.js": "7180b88dade11b1570a6d0723f91cba341f73e7b87dcd999dcc308040c70492a",
+    "dlsi.js": "4c02103b4a6e78bd5baeba3db7ae63e57119ce1dada59e4075face40570cb932",
+    "flow-characters.js": "2dcda90648d158eb3fb635018549b960662fa6cfa504842e8ed5d2454100ad62",
+    "flow.js": "c35179fcea02d73febb0ca1add0fd8c75fb721db59a5edefc836ef09cee80a73",
+    "match-audit.js": "e47e74789cc9b219fa6e7edff289c0c2ba689dedd82d1a4c49af0fc25dead1dc",
+    "match-rules.js": "1051e3d6ac6f309cab674a71e9413fee7c29a8a07a65885322e9f136a0045848",
+    "penalties.js": "61a22e2e063f9d89be54e0de45b14b4167b3cedf6c304f4ff6137e641397634b",
+    "awakening-scenes.js": "5c148654f17081320120f0439316a0c90d58e144a72f2d1c885e9996c38806fd"
+  }
+}

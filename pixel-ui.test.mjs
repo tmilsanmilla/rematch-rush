@@ -245,7 +245,7 @@ test('the account markup hides separate-profile confirmation by default and has 
   assert.match(account, /current Pixel password only on Pixel Pulse/);
   assert.doesNotMatch(account, /<form|<input|data-action|id="profile-name"|type="password"/);
   assert.match(html, /id="profile-name">Player<\/span>/);
-  assert.match(html, /type="module" src="\.\/pixel-account\.js\?v=6"/);
+  assert.match(html, /type="module" src="\.\/pixel-account\.js\?v=7"/);
   const css = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
   assert.match(css, /\.site-header\[hidden\]\+\.pixel-account\{display:none\}/);
 });
@@ -423,4 +423,15 @@ test('header Log out remains available when sign-out fails, then hides when the 
  const app=harness([signedIn,new Error('offline')]);await app.ui.ready;
  assert.equal(await app.node('header-sign-out').listeners.get('click')(),false);assert.equal(app.node('header-sign-out').hidden,false);assert.equal(app.node('header-sign-out').disabled,false);
  [...app.timers.values()][0].callback();assert.equal(app.node('header-sign-out').hidden,true);app.ui.destroy();
+});
+
+test('pending and interrupted session rechecks preserve signed-in UI and the original expiry timer',async()=>{
+ let resolve;const app=harness([signedIn,()=>new Promise(r=>resolve=r),new Error('offline')]);await app.ui.ready;const timer=[...app.timers.keys()][0];const pending=app.ui.refresh();assert.equal(app.node('header-sign-out').hidden,false);assert.ok(app.timers.has(timer));resolve({ok:true,json:async()=>signedIn});await pending;await app.ui.refresh();assert.equal(app.node('header-sign-out').hidden,false);assert.equal(app.node('pixel-account-name').textContent,'Pixel player');assert.equal(app.timers.size,1);[...app.timers.values()][0].callback();assert.equal(app.node('header-sign-out').hidden,true);app.ui.destroy();
+});
+test('server time avoids fast-device-clock instant logout but never invents a longer grant',async()=>{
+ const app=harness([{...signedIn,serverNow:NOW-250000,sessionExpiresAt:new Date(NOW+40000).toISOString()}]);await app.ui.ready;assert.equal(app.node('header-sign-out').hidden,false);assert.equal([...app.timers.values()][0].delay,290000);app.ui.destroy();
+ const invalid=harness([{...signedIn,serverNow:NOW-300000}]);await invalid.ui.ready;assert.equal(invalid.node('header-sign-out').hidden,true);invalid.ui.destroy();
+});
+test('definitive server sign-out ends a cached session; unavailable configuration does not extend it',async()=>{
+ const app=harness([signedIn,{available:false},anonymous]);await app.ui.ready;const original=[...app.timers.keys()][0];await app.ui.refresh();assert.equal(app.node('header-sign-out').hidden,false);assert.ok(app.timers.has(original));await app.ui.refresh();assert.equal(app.node('header-sign-out').hidden,true);assert.equal(app.timers.size,0);app.ui.destroy();
 });

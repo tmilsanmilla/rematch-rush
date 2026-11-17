@@ -11,6 +11,9 @@ export const FLOW_ROSTER=Object.freeze([
  F('clearance-play','Clearance Play','epic','30% shorter tackle cooldown and 50% shorter ankle-break stuns. Serpent: 50% and 75%.','snake','#75ff98'),
  F('street-breakdown','Street Breakdown','legendary','One extra dribble. Street Dribbler: dribbles also last 0.25s longer.','fire','#ed86ff'),
  F('magic-cast','Magic Cast','legendary','Auto-aim pink passes travel 75% faster. Magician: ordinary contact cannot intercept them; moves still can.','hat','#ff84cf'),
+ F('changing-scales','Changing Scales','legendary','Copy an opponent’s Flow on activation. Chameleon aims at the opponent to choose. Always purple aura.','chameleon','#bc77ff'),
+ F('impulses','Impulses','world class','+30 shot power and slight shot curves. Impulsive: lasts 1.5× longer and curves stack.','water','#58eaff'),
+ F('calculating-cold','Calculating and Cold','master','Prodigy’s curved shots, auto-aim passes and extra dribbles. Prodigy receives awakening passives; while awakened, four total dribbles and absolute airborne shots.','binary','#ff579c'),
  F('first-touch','First Touch','world class','Trapper’s receipt passive: +100% speed and +20 power for 2.5s. Stacks with Trapper.','skill','#5eabff'),
  F('weavethrough','Weavethrough','world class','Butterfly rhythm and one extra dribble. Stacks with Butterfly Dancer.','butterfly','#ffe45e'),
  F('fastest-ever','Fastest Ever','master','+100% speed. Supersonic: one extra dribble.','crimson','#ff4165'),
@@ -27,8 +30,10 @@ export const activeFlow=p=>p?.flowLeft>0?p.flow:'none';
 const dlsi=p=>!!(p.dlsi?.awakening||p.dlsi?.moves?.some(Boolean));
 export function addFlow(p,amount){if(!p)return;p.flowMeter=Math.max(0,Math.min(100,(p.flowMeter||0)+amount));}
 const NEUTRAL=Object.freeze({speed:1,power:0,tackle:1,stun:1,ankle:1,extra:0,dribbleTime:0,passSpeed:1,opacity:1,moveCooldown:1});
-export function flowModifiers(g,p){const id=activeFlow(p);if(id==='none')return NEUTRAL;const near=(id==='defensive-awareness'||id==='elitist-manmark')&&g.state.players.some(q=>q.team!==p.team&&g.hasBall(q)&&g.distance(p,q)<=g.width/8),dl=dlsi(p),m={...NEUTRAL};
+export function flowModifiers(g,p){const selected=activeFlow(p),id=selected==='changing-scales'?p.copiedFlow||'none':selected;if(id==='none')return NEUTRAL;const near=(id==='defensive-awareness'||id==='elitist-manmark')&&g.state.players.some(q=>q.team!==p.team&&g.hasBall(q)&&g.distance(p,q)<=g.width/8),dl=dlsi(p),m={...NEUTRAL};
  switch(id){
+ case'impulses':m.power=30;m.slightCurve=true;break;
+ case'calculating-cold':m.autoPass=true;m.prodigyAwake=p.character==='prodigy';m.prodigyPerfect=p.character==='prodigy'&&p.awakened;m.extra=p.character==='prodigy'?p.awakened?3:2:1;m.absoluteProtected=p.character==='prodigy';m.slightCurve=true;break;
  case'defensive-awareness':if(near){m.speed=1.2;m.tackle=.85;}if(p.character==='manmarker')m.ankle=.8;break;
  case'freezing-over':m.passSpeed=1.4;m.passColor='#8ceaff';m.curvedPass=p.character==='ice';break;
  case'prayer-to-sky':m.noDribble=true;m.stun=.25;m.ignoreStun=p.character==='malicia';break;
@@ -51,8 +56,9 @@ export function flowModifiers(g,p){const id=activeFlow(p);if(id==='none')return 
  case'elitist-speed':m.speed=2.5;m.fullVelocity=p.character==='supersonic'&&dl;break;
  }return m;
 }
-export function activateFlow(g,p){if(!flowOf(p.flow))return g.notify?.('Equip a Flow in the Flows tab first.'),false;if(p.flowLeft>0)return false;if((p.flowMeter||0)<20)return g.notify?.('Flow needs at least 20%.'),false;if(g.state.phase!=='play'||p.stun>0)return false;p.flowLeft=p.flowMeter/2;p.flowDuration=p.flowLeft;p.flowMeter=0;p.flowDribbles=flowModifiers(g,p).extra;if(p.character==='streetdribbler'&&dlsi(p)&&Number.isFinite(p.ability?.dlDribbles))p.ability.dlDribbles+=p.flowDribbles;g.notify?.(`${p.name} · ${flowOf(p.flow).name.toUpperCase()}!`);tickFlow(g,p,0);return true;}
-export function tickFlow(g,p,dt){p.flowLeft=Math.max(0,(p.flowLeft||0)-dt);p.flowTrapBoost=Math.max(0,(p.flowTrapBoost||0)-dt);p.flowAnkleBoost=Math.max(0,(p.flowAnkleBoost||0)-dt);p.flowMods=flowModifiers(g,p);if(!p.flowLeft)p.flowDribbles=0;else if(p.flowComboCooling&&p.dribbleCd<=0){p.flowDribbles=p.flowMods.extra;p.flowComboCooling=false;}const b=g.state.ball;if(p.flowMods.trap&&b.owner==null&&b.z>0&&b.z<=45&&g.distance(p,b)<45&&!b.scriptedGoal&&!b.magnusFlight&&!b.unstoppableAir){if(g.setOwner(p)!==false&&p.character==='falcon')p.flowTrapBoost=5;}if(p.flowMods.fullVelocity){p.ability||={};p.ability.velocity=100;}}
+function flowDribbleBank(p,extra){return activeFlow(p)==='calculating-cold'&&p.character==='prodigy'?Math.max(0,extra-(p.awakened?2:1)):extra;}
+export function activateFlow(g,p){if(!flowOf(p.flow))return g.notify?.('Equip a Flow in the Flows tab first.'),false;if(p.flowLeft>0)return false;if((p.flowMeter||0)<20)return g.notify?.('Flow needs at least 20%.'),false;if(g.state.phase!=='play'||p.stun>0)return false;if(p.flow==='changing-scales'&&!g.state.players.some(q=>q.team!==p.team&&q.flow&&q.flow!=='none'&&q.flow!=='changing-scales'))return g.notify?.('No opposing Flow is available to copy.'),false;p.flowLeft=p.flowMeter/2;if(p.flow==='changing-scales'){const pool=g.state.players.filter(q=>q.team!==p.team&&q.flow&&q.flow!=='none'&&q.flow!=='changing-scales');const q=p.character==='chameleon'?pool.sort((a,b)=>g.distance(a,p.aim)-g.distance(b,p.aim))[0]:pool[Math.floor(g.random()*pool.length)];p.copiedFlow=q?.flow||'none';}if(p.flow==='impulses'&&p.character==='impulsive')p.flowLeft*=1.5;p.flowDuration=p.flowLeft;p.flowMeter=0;p.flowDribbles=flowDribbleBank(p,flowModifiers(g,p).extra);if(p.character==='streetdribbler'&&dlsi(p)&&Number.isFinite(p.ability?.dlDribbles))p.ability.dlDribbles+=p.flowDribbles;g.notify?.(`${p.name} · ${flowOf(p.flow).name.toUpperCase()}!`);tickFlow(g,p,0);return true;}
+export function tickFlow(g,p,dt){p.flowLeft=Math.max(0,(p.flowLeft||0)-dt);p.flowTrapBoost=Math.max(0,(p.flowTrapBoost||0)-dt);p.flowAnkleBoost=Math.max(0,(p.flowAnkleBoost||0)-dt);p.flowMods=flowModifiers(g,p);if(!p.flowLeft)p.flowDribbles=0;else if(p.flowComboCooling&&p.dribbleCd<=0){p.flowDribbles=flowDribbleBank(p,p.flowMods.extra);p.flowComboCooling=false;}const b=g.state.ball;if(p.flowMods.trap&&b.owner==null&&b.z>0&&b.z<=45&&g.distance(p,b)<45&&!b.scriptedGoal&&!b.magnusFlight&&!b.unstoppableAir){if(g.setOwner(p)!==false&&p.character==='falcon')p.flowTrapBoost=5;}if(p.flowMods.fullVelocity){p.ability||={};p.ability.velocity=100;}}
 export function flowStunScale(p){const m=p.flowMods||{};if(m.noStun||m.ignoreStun&&p.flowRandom?.()<.2)return 0;return m.stun??1;}
 export function flowPass(g,p){return flowModifiers(g,p);}
 // Match records are bounded to 1,800s and 500 of each scored statistic.

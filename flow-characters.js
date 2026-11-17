@@ -1,4 +1,4 @@
-import {awakeningScene} from './awakening-scenes.js?v=1';
+import {awakeningScene} from './awakening-scenes.js?v=2';
 const S=(name,cooldown,description,extra={})=>({name,cooldown,description,...extra});
 export const FLOW_CHARACTERS=[
  {id:'malicia',name:'Malicia',rarity:'common',color:'#ffe45e',tip:'A little prayer. A perfect opportunity.',description:'Yellow-aura monk passes, two-way dribbles and theatrical foul draws.',skills:[S('Monk Pass',40,'On-ball with a teammate: charge for 1s, then send an uninterceptable pass to the closest teammate.'),S('Head-Away',35,'Off-ball: dash a quarter-field in your facing direction and knock any ball toward the opposing goal. Contact with an opposing carrier stuns Malicia for 1s.')],awakening:{name:'AMEN!',duration:45,requires:'off-ball',description:'Off-ball: steal possession as play resumes; unlock Foul Draw once per awakening.',quotes:['You left yourself wide open! AMEN!']}},

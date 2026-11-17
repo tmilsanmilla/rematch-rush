@@ -1,6 +1,7 @@
-import {awakeningScene} from './awakening-scenes.js?v=1';
-import {FLOW_CHARACTERS,expansionSkills,expansionSkill,expansionAwakened,tickExpansion} from './flow-characters.js?v=2';
-import {flowPass} from './flow.js?v=1';
+import {DUO_ROSTER,duoSkills,duoSkill,duoAwaken,tickDuo} from './prodigy-duo.js?v=1';
+import {awakeningScene} from './awakening-scenes.js?v=2';
+import {FLOW_CHARACTERS,expansionSkills,expansionSkill,expansionAwakened,tickExpansion} from './flow-characters.js?v=13';
+import {flowPass} from './flow.js?v=3';
 import {dlsiSkills,activateDlsi,awakenDlsi,tickDlsi} from './dlsi.js?v=4';
 const S = (name, cooldown, description, extra = {}) => ({ name, cooldown, description, ...extra });
 const YELLOW = '#ffe45e';
@@ -153,7 +154,7 @@ export const ROSTER = [
     ],
     awakening: { name: 'BOW BEFORE ME!', duration: 75, requires: 'on-ball', description: 'Gain blue aura and roses. Replace all four moves, move the chemical reaction to slot 5, and refresh its cooldown for 75s.', quotes: ['Hey, there, everyone', 'BOW BEFORE ME!'] },
   },
-...FLOW_CHARACTERS,
+...FLOW_CHARACTERS,...DUO_ROSTER,
 ].map(character => ({ ...character, skills: character.skills.map((skill, index) => ({ ...skill, key: String(index + 1), slot: index })) }));
 
 const byId = Object.fromEntries(ROSTER.map(character => [character.id, character]));
@@ -165,6 +166,7 @@ export function getSkills(character, awakened = false, hasBall = false) {
   const state = typeof character === 'object' ? character.ability || {} : {};
   let skills = (byId[id] || byId.none).skills.map(skill => ({ ...skill }));
   skills=expansionSkills(typeof character==='object'?character:{character:id},awakened,hasBall,skills);
+  skills=duoSkills(typeof character==='object'?character:{character:id},awakened,hasBall,skills);
   if (id === 'ice' && awakened) skills.push(S('ICE cold', 20, 'On-ball, cursor on a teammate: a cutscene into a perfect curved assist.'));
   if (id === 'ninja') {
     if (awakened) skills[0] = S('Stealthy steps', 27, 'Off-ball: invisible to opponents for 10s, with +25% speed. Touching the ball reveals you.');
@@ -352,9 +354,10 @@ function activateSkillCore(g, p, slot) {
   const skills = getSkills(p, awakened, g.hasBall(p));
   if (!skills[slot]) return false;
   const dlsiResult=activateDlsi(g,p,slot,skills);if(dlsiResult!==null)return dlsiResult;
-  const followup = (slot === 1 && ((!awakened && id === 'butterflydancer' && a.butterflyFollowup > 0) || (!awakened && id === 'emperor' && a.emperorFollowup > 0) || (id === 'streetdribbler' && a.rouletteFollowup > 0) || (id === 'supersonic' && !awakened && a.pinpointFollowup > 0) || (id === 'ninja' && a.precisionFollowup > 0) || (id === 'trapper' && !awakened && a.heelFollowup > 0))) || (id === 'magician' && !awakened && slot === 0 && a.placementFollowup > 0);
+  const followup = skills[slot].followup || (slot === 1 && ((!awakened && id === 'butterflydancer' && a.butterflyFollowup > 0) || (!awakened && id === 'emperor' && a.emperorFollowup > 0) || (id === 'streetdribbler' && a.rouletteFollowup > 0) || (id === 'supersonic' && !awakened && a.pinpointFollowup > 0) || (id === 'ninja' && a.precisionFollowup > 0) || (id === 'trapper' && !awakened && a.heelFollowup > 0))) || (id === 'magician' && !awakened && slot === 0 && a.placementFollowup > 0);
   if ((p.cooldowns[slot] || 0) > 0 && !followup) return notify(g, `${skills[slot].name} is cooling down.`);
 
+  const duo=duoSkill(g,p,slot,{roster:ROSTER,getSkills,activateSkill});if(duo!==null)return duo;
   const expansion=expansionSkill(g,p,slot);if(expansion!==null)return expansion;
   if (id === 'serpent') return serpentSkill(g, p, slot, awakened);
   if (id === 'butterflydancer') return butterflySkill(g, p, slot, awakened);
@@ -813,6 +816,7 @@ export function activateAwakening(g, p) {
   if (p.awakened) return notify(g, 'Your awakening is already active.');
   if ((p.awakeningCharge || 0) < 100) return notify(g, 'Awakening is still charging.');
   if ((p.stun || 0) > 0 || (p.recovery || 0) > 0) return notify(g, 'Recover before awakening.');
+  const duoResult=duoAwaken(g,p);if(duoResult!==null)return duoResult;
   const dlAwake=awakenDlsi(g,p);if(dlAwake!==null)return dlAwake;
   const hasBall = g.hasBall(p), requirement = definition.awakening.requires;
   if (!p.overtimeAwakening && requirement === 'on-ball' && !onBall(g, p)) return false;
@@ -865,6 +869,7 @@ export function tickAbilities(g, p, dt) {
   const firstTouchSpeed = freshTouch ? currentAwakening(p) ? 2 : 1 : 0;
   p.receiptPowerBonus = (freshTouch ? currentAwakening(p) ? 40 : 20 : 0) + teammates(g, p).filter(other => idOf(other) === 'magician').length * 5;
   p.abilitySpeedBoost = Math.max(a.observationLeft > 0 ? a.observationBoost : 0, a.counterSpeedLeft > 0 ? 1 : 0, p.stealth > 0 && id === 'ninja' ? .25 : 0, a.recordSpeedLeft > 0 ? 1.5 : 0, firstTouchSpeed);
+  tickDuo(g,p,dt);
   // WORLD RECORD SPEED totals base + 50% passive + 150% additional = 300%.
   p.worldRecordSpeed = a.recordSpeedLeft > 0;
   if (!a.observationLeft) { p.ragdollRecovery = 1; if (p.ragdollImmune > 0) p.ragdollImmune = 0; }
