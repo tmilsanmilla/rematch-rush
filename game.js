@@ -295,13 +295,15 @@ export class Game {
   const mate=pool.slice().sort((a,b)=>(this.distance(k,a)+(a.id===k.lastReceiverId?WORLD.width*2:0))-(this.distance(k,b)+(b.id===k.lastReceiverId?WORLD.width*2:0)))[0];
   if(!mate)return false;
   const keys=this.inputs[mate.id]?.keys||{},dx=(keys.d?1:0)-(keys.a?1:0),dy=(keys.s?1:0)-(keys.w?1:0),n=Math.hypot(dx,dy)||1;
-  const speed=194*(1+(mate.character==='supersonic'?.5:0)+(mate.abilitySpeedBoost||0)+(mate.speedBoost||0)),velocity={x:dx/n*speed,y:dy/n*speed};
-  let flight=clamp(this.distance(k,mate)/720,.4,1.5)*.7,target;
-  for(let i=0;i<3;i++){target={x:clamp(mate.x+velocity.x*flight*1.08,FIELD.left+25,FIELD.right-25),y:clamp(mate.y+velocity.y*flight*1.08,FIELD.top+25,FIELD.bottom-25)};flight=clamp(this.distance(k,target)/720,.4,1.5)*.7;}
-  // A single release-time placement error: throws lead the general lane, never home onto a player.
-  const random=this.options.keeperRandom||Math.random,angle=random()*TAU,radius=14+random()*20;
+  const speed=194*(1+(mate.character==='supersonic'?.5:0)+(mate.abilitySpeedBoost||0)+(mate.speedBoost||0)),mobile=mate.stun<=0&&mate.recovery<=0,m=mate.motion,velocity=!mobile?{x:0,y:0}:m?{x:m.dx*m.speed,y:m.dy*m.speed}:{x:dx/n*speed,y:dy/n*speed};
+  let flight=clamp(this.distance(k,mate)/720,.4,1.5),target;
+  for(let i=0;i<3;i++){target={x:clamp(mate.x+velocity.x*flight*1.08,FIELD.left+25,FIELD.right-25),y:clamp(mate.y+velocity.y*flight*1.08,FIELD.top+25,FIELD.bottom-25)};flight=clamp(this.distance(k,target)/720,.4,1.5);}
+  // Short throws and a stationary receiver are easier. Placement is fixed at
+  // release, so moving after the throw still requires meeting the physical ball.
+  const range=clamp((this.distance(k,mate)-80)/850,0,1),spread=(5+range*20)*(Math.hypot(velocity.x,velocity.y)>1?1.4:.55);
+  const random=this.options.keeperRandom||Math.random,angle=random()*TAU,radius=spread*(.6+random()*.4);
   target={x:clamp(target.x+Math.cos(angle)*radius,FIELD.left+30,FIELD.right-30),y:clamp(target.y+Math.sin(angle)*radius,FIELD.top+30,FIELD.bottom-30)};
-  flight=clamp(this.distance(k,target)/720,.4,1.5)*.7;
+  flight=clamp(this.distance(k,target)/720,.4,1.5);
   const power=clamp(this.distance(k,target)/10,15,65),b=this.state.ball;
   Object.assign(b,{owner:null,x:k.x,y:k.y,vx:(target.x-k.x)/flight,vy:(target.y-k.y)/flight,z:12,vz:220*flight-12/flight,power,savePower:power,curve:0,knuckle:false,lastTouch:k.id,lastKickTeam:k.team,lastKickAgo:0,pickupDelay:.12,shotType:'normal',finish:null,color:COLORS[k.team],distribution:{team:k.team,keeperId:k.id,targetId:mate.id,target,flight,age:0,landedAge:null},pass:{fromId:k.id,targetId:mate.id,team:k.team},passTarget:mate.id,unstoppableAir:false,noFrictionFor:flight+.08,topspin:false,hadAirtime:true,cannotScore:true});
   k.lastReceiverId=mate.id;this.prepareShot(mate,power,{origin:k,source:'distribution'});this.notify(`${k.team===0?'Blue':'Red'} keeper → ${mate.name}`);this.options.onEvent?.({type:'keeper-distribution',team:k.team,targetId:mate.id});return true;

@@ -20,12 +20,28 @@ for(const team of [0,1]){
    assert.equal(game.state.ball.passTarget,player.id);assert.equal(game.state.ball.pass.fromId,keeper.id);
    assert.equal(game.state.ball.distribution.targetId,player.id);
    const target=game.state.ball.distribution.target;
-   assert.ok(Math.hypot(target.x-player.x,target.y-player.y)>=18,'the throw is not a perfect pass');
+   assert.ok(Math.hypot(target.x-player.x,target.y-player.y)>0,'the throw retains a release-time placement error');
    for(let i=0;i<500&&!game.hasBall(player);i++){game.setInput(player.id,{keys:{a:target.x<player.x-4,d:target.x>player.x+4,w:target.y<player.y-4,s:target.y>player.y+4}});game.update(.005);}
    assert.equal(game.state.ball.owner,player.id,`throw to ${x} must reach the intended player`);
    assert.equal(player.shotsTaken,0);assert.equal(player.ultraCharge,0);
    assert.equal(player.lastReceivedFromId,keeper.id);
   }
+ });
+ test(`keeper throw accuracy improves with proximity and standing still, team ${team}`,()=>{
+  const errors={};
+  for(const moving of[false,true])for(const distance of[160,500,850]){
+   const{game,player,keeper}=match(team,{keeperRandom:()=>0});player.x=keeper.x+(team?-distance:distance);player.y=250;game.setInput(player.id,{keys:moving?{s:true}:{}});game.keeperCatch(keeper);game.distributeKeeper(keeper);
+   const b=game.state.ball,{target,flight}=b.distribution,error=Math.abs(target.x-player.x);errors[`${moving}-${distance}`]=error;
+   assert.ok(error>0);assert.ok(Math.hypot(b.vx,b.vy)<=721,'ordinary throws no longer launch at the former ~1029 speed');
+   const oldFlight=Math.max(.4,Math.min(1.5,Math.hypot(target.x-keeper.x,target.y-keeper.y)/720))*.7;
+   assert.ok(flight>oldFlight*1.4,'the same route takes longer');
+   const fixed={...target};game.setInput(player.id,{keys:{w:true}});game.update(.02);assert.deepEqual(b.distribution.target,fixed,'the ball does not home after release');
+  }
+  for(const moving of[false,true])assert.ok(errors[`${moving}-160`]<errors[`${moving}-500`]&&errors[`${moving}-500`]<errors[`${moving}-850`]);
+  for(const distance of[160,500,850])assert.ok(errors[`false-${distance}`]<errors[`true-${distance}`]);
+ });
+ test(`a stunned receiver gets stationary accuracy even with a movement key held, team ${team}`,()=>{
+  const result=[];for(const held of[false,true]){const{game,player,keeper}=match(team,{keeperRandom:()=>.6});Object.assign(player,{x:team?700:500,y:350,stun:2});game.setInput(player.id,{keys:held?{d:true}:{}});game.keeperCatch(keeper);game.distributeKeeper(keeper);result.push(game.state.ball.distribution.target);}assert.deepEqual(result[0],result[1]);
  });
  test(`a keeper leads a running player with an interceptable physical pass for team ${team}`,()=>{
   const {game,player,keeper}=match(team,{keeperRandom:()=>0});Object.assign(player,{x:team?750:450,y:350});

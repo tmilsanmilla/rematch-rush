@@ -52,5 +52,11 @@ releases still allow goals before the keeper reacts; explicit scripted finishers
 keep their intended behavior. Perfection Shot has a vulnerable one-second
 windup and retains its 45-second cooldown across kickoffs.
 
+Goalkeeper throws travel about 30% slower. Release-time spread grows with the
+receiver's distance and movement; nearby stationary receivers get the tightest
+placement. Moving targets are led once, and throws remain interceptable rather
+than tracking the receiver after release. Back-pass clearances keep their wide
+upfield spread.
+
 Protocol v9 separates the updated simulation. The November 16 engine is frozen
 for already-started match receipts, with the existing event reward pause retained.

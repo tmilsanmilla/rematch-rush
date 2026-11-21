@@ -79,7 +79,7 @@ test('keeper throws vary around a fixed general lane and remain physically inter
    const values=[angle,.8]; const game=new Game(null,{mode:'online',localTeam:team,keeperRandom:()=>values.shift()??.5});game.state.kickoff=null;
    const p=game.state.players[team],k=game.state.keepers[team]; Object.assign(p,{x:600,y:350}); game.keeperCatch(k);game.distributeKeeper(k);
    const b=game.state.ball,target=b.distribution.target;targets.push(target);
-   assert.ok(Math.hypot(target.x-p.x,target.y-p.y)>=18); assert.ok(Math.hypot(target.x-p.x,target.y-p.y)<=43);
+   assert.ok(Math.hypot(target.x-p.x,target.y-p.y)>0); assert.ok(Math.hypot(target.x-p.x,target.y-p.y)<=14,'a stationary receiver now gets a tighter throw');
    assert.equal(b.perfectPass,null); assert.equal(b.cannotScore,true);
    const frozen={...target}; game.setInput(p.id,{keys:{w:true}});game.update(.1);assert.deepEqual(b.distribution.target,frozen,'no homing after release');
   }
