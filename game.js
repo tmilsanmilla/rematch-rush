@@ -1,3 +1,4 @@
+import {isWireState,decodeState} from './wire-state.js?v=1';
 import {curvePoint,curveVelocity,curveProgress,curveCrossing} from './curve-flight.js?v=1';
 import {duoPower,duoExtra,afterDuoKick,selectDuoCopy,tickDuoStop,startDuoDuel,duoDuelInput,tickDuoDuel,drawDuo,duoCutsceneView} from './prodigy-duo.js?v=2';
 import {cosmeticLoadout,prepareMvp,drawGoalCard,drawGoalEffect,drawMvp} from './cosmetics.js?v=1';
@@ -81,11 +82,20 @@ export class Game {
  exportState(){const copy=JSON.parse(JSON.stringify(this.state,(k,v)=>typeof v==='function'?undefined:v));if(this.state.phase==='ended'&&this.audit)copy.audit=this.audit;if((this.state.phase==='celebrate'||this.state.phase==='replay')&&!this.replayExported){copy.replay=this.goalReplay;this.replayExported=true;}return copy;}
  validSnapshot(s){return !!s&&Array.isArray(s.players)&&s.players.length>0&&!!s.ball&&Number.isFinite(s.time);}
  receiveState(s,acknowledge){
-  if(!this.validSnapshot(s)){acknowledge?.();return false;}
+  const wire=isWireState(s);
+  if(wire&&(!this.running||s.phase==='ended'))s=decodeState(s);
+  if(!isWireState(s)&&!this.validSnapshot(s)){acknowledge?.();return false;}
   if(!this.running||s.phase==='ended'){this.pendingNetworkState=null;this.importState(s);acknowledge?.();return false;}
-  // A burst or a slow browser costs one HUD import, not a backlog of old frames.
-  const replay=s.replay||this.pendingNetworkState?.state.replay;
-  this.pendingNetworkState={state:replay&&!s.replay?{...s,replay}:s,acknowledge};return false;
+  // Keep encoded snapshots opaque until this display frame consumes the newest.
+  // Preserve the one-time replay even when a newer ordinary packet supersedes it.
+  const replayState=(isWireState(s)?s.hasReplay:s.replay)?s:this.pendingNetworkState?.replayState;
+  this.pendingNetworkState={state:s,replayState,acknowledge};return false;
+ }
+ consumeNetworkState(pending){
+  let state=decodeState(pending.state);
+  if(state&&!state.replay&&pending.replayState&&pending.replayState!==pending.state){const replay=decodeState(pending.replayState)?.replay;if(replay)state={...state,replay};}
+  if(this.validSnapshot(state))this.importState(state);
+  pending.acknowledge?.();
  }
  importState(s){if(!this.validSnapshot(s))return;const now=performance.now(),before=this.guestView(now),samePlay=this.snapshotAt!==undefined&&this.state.phase==='play'&&s.phase==='play'&&this.state.kickoff?.team===s.kickoff?.team;
   this.guestFrom=this.options.mode==='guest'&&samePlay?before:null;this.guestBlendSeconds=clamp((now-(this.snapshotAt??now))/1000,1/60,.12);this.snapshotAt=now;
@@ -105,7 +115,7 @@ export class Game {
  }
  start(){if(this.running)return;this.running=true;this.bind();this.observeCanvas();this.last=performance.now();const loop=(now)=>{if(!this.running)return;this.frameStep(now);if(this.running)this.frame=requestAnimationFrame(loop);};this.frame=requestAnimationFrame(loop);}
  frameStep(now){const elapsed=Math.min(.5,Math.max(0,(now-this.last)/1000));this.last=now;this.flushAimInput?.(now);
-  if(this.options.mode==='guest'){const pending=this.pendingNetworkState;this.pendingNetworkState=null;if(pending){this.importState(pending.state);pending.acknowledge?.();}}
+  if(this.options.mode==='guest'){const pending=this.pendingNetworkState;this.pendingNetworkState=null;if(pending){this.consumeNetworkState(pending);}}
   else{this.simulationDebt=(this.simulationDebt||0)+elapsed;const started=performance.now();let steps=0;while(this.simulationDebt>1e-9&&steps<8&&(steps===0||performance.now()-started<5)){const dt=Math.min(1/30,this.simulationDebt);this.update(dt);this.simulationDebt-=dt;steps++;}}
   const renderStarted=performance.now();this.render();this.trackRenderCost(performance.now()-renderStarted,elapsed);
   this.hud+=elapsed;if(this.hud>=1/15){this.hud%=1/15;if(this.options.mode!=='guest')this.options.onState?.(this.state);}}

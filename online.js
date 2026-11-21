@@ -1,3 +1,4 @@
+import {encodeState,decodeState} from './wire-state.js?v=1';
 import {cosmeticLoadout} from './cosmetics.js?v=1';
 import {FLOW_IDS} from './flow.js?v=3';
 import { MATCH_RULES, ONLINE_FORMATS, ROOM_ALPHABET, validRoomCode, normalizeRoomConfig, humanSlots, playerSlots, rulesFor } from './match-rules.js?v=2';
@@ -10,7 +11,7 @@ import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=8';
  * https://peerjs.com/client/api/peer and https://peerjs.com/server/cloud
  * Direct connections can fail on restrictive networks without a TURN relay.
  */
-const PROTOCOL = 'rematch-rush-v9';
+const PROTOCOL = 'rematch-rush-v10';
 const PREFIX = `${PROTOCOL}-`;
 const ALPHABET = ROOM_ALPHABET;
 const CREATE_ATTEMPTS = 6;
@@ -310,11 +311,11 @@ class MatchmakingQueue {
 }
 
 export class OnlineSession {
-  constructor({ onStatus, onConnected, onLobby, onInput, onState, onDisconnect, onRematchStatus, onRematchReady } = {}) {
+  constructor({ onStatus, onConnected, onLobby, onInput, onState, deferStateDecoding = false, onDisconnect, onRematchStatus, onRematchReady } = {}) {
     Object.assign(this, {
       onStatus: onStatus || (() => {}), onConnected: onConnected || (() => {}),
       onLobby: onLobby || (() => {}), onInput: onInput || (() => {}),
-      onState: onState || (() => {}), onDisconnect: onDisconnect || (() => {}),
+      deferStateDecoding, onState: onState || (() => {}), onDisconnect: onDisconnect || (() => {}),
       onRematchStatus: onRematchStatus || (() => {}), onRematchReady: onRematchReady || (() => {}),
       role: null, localTeam: null, localPlayerId: null, gameFormat: 'standard-1v1',
       remoteProfile: null, roomCode: null, connected: false, roundId: 1,
@@ -416,8 +417,9 @@ export class OnlineSession {
     if (this.role !== 'host' || !this.connected || !this._roundStarted || !state || typeof state !== 'object') return false;
     const sequence = ++this._stateSequence;
     let sent = false;
+    const message = { type: 'state', roundId: this.roundId, sequence, gameFormat: this.gameFormat, state };
     for (const record of this._connections.values()) {
-      sent = this._sendStateTo(record, { type: 'state', roundId: this.roundId, sequence, gameFormat: this.gameFormat, state }) || sent;
+      sent = this._sendStateTo(record, message) || sent;
     }
     return sent;
   }
@@ -436,7 +438,11 @@ export class OnlineSession {
     // Install before send: a synchronous receiver may acknowledge immediately.
     record.lastSentState = message.sequence;
     if (record.stateAcks) record.inFlightStates.add(message.sequence);
-    const sent = this._sendTo(connection, message);
+    this._encodedStates ||= new WeakMap();
+    let encoded = this._encodedStates.get(message);
+    try { if (!encoded) { encoded = encodeState(message.state); this._encodedStates.set(message, encoded); } }
+    catch (error) { record.inFlightStates.delete(message.sequence); this._dropConnection(connection, error); return false; }
+    const sent = this._sendTo(connection, { ...message, state: encoded });
     if (!sent) record.inFlightStates.delete(message.sequence);
     return sent;
   }
@@ -689,7 +695,8 @@ export class OnlineSession {
       };
       // The app defers acknowledgement until its render loop consumes the
       // snapshot. Legacy callbacks keep their immediate delivery semantics.
-      if (this.onState(data.state, acknowledge) !== false) acknowledge();
+      const state = this.deferStateDecoding ? data.state : decodeState(data.state);
+      if (!state || this.onState(state, acknowledge) !== false) acknowledge();
     }
   }
 

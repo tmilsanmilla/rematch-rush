@@ -1,3 +1,4 @@
+import{decodeState}from'./wire-state.js';
 import {giveBall} from './test-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -27,7 +28,7 @@ function peerNetwork() {
     send(message) {
       if (!this.open) throw new Error('Connection closed');
       const copy = structuredClone(message);
-      messages.push({ connection: this, message: copy });
+      messages.push({ connection: this, wireMessage: copy, message: copy.type==='state'?{...copy,state:decodeState(copy.state)}:copy });
       const deliver = () => { if (this.other.open) this.other.emit('data', copy); };
       if (faults.holdQueueAcks && copy.type === 'ack' && copy.protocol?.endsWith('-queue')) { delayedQueueAcks.push(deliver); return; }
       if (faults.holdQueueJoins && copy.type === 'join' && copy.protocol?.endsWith('-queue')) return;
@@ -951,4 +952,13 @@ for(const fault of ['holdQueueOpen','holdQueueJoins'])test(`matchmaking recovers
  network.faults[fault]=false;t.mock.timers.tick(22001);await settleQueue();t.mock.timers.tick(1000);await settleQueue();
  await Promise.all([first,second]);assert.equal(host.connected,true);assert.equal(guest.connected,true);
  assert.equal(events.every(e=>e.disconnected.length===0),true);
+});
+
+test('wire snapshots carry one UTF-8 byte leaf and deferred guests consume only the newest',async t=>{
+ const{host,guest,network}=await connectedPair(t);guest.deferStateDecoding=true;
+ const remote=new Game(null,{mode:'guest'});remote.running=true;remote.render=()=>{};guest.onState=(state,ack)=>remote.receiveState(state,ack);
+ const source=new Game(null,{mode:'online'});for(let i=0;i<20;i++){source.state.players[0].x=400+i;host.sendState(source.exportState());await flush();}
+ const states=network.messages.filter(({wireMessage})=>wireMessage.type==='state');assert.equal(states.length,2);assert.ok(states.every(({wireMessage})=>wireMessage.state.bytes instanceof ArrayBuffer));
+ assert.equal(remote.state.players[0].x!==419,true);remote.frameStep(16);await flush();remote.frameStep(32);await flush();assert.equal(remote.state.players[0].x,419);
+ const wire=states[0].wireMessage;assert.equal(wire.state.encoding,'rematch-state-utf8-v1');assert.equal(wire.state.players,undefined);
 });
