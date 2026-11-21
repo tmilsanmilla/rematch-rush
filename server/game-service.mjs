@@ -4,7 +4,7 @@ import {createHash,randomInt,randomUUID} from 'node:crypto';
 import {PRODIGY_EVENT,accountSettings,AVATAR_COLORS,AVATAR_FONTS,normaliseProgress,settleProgress,buySpin,buyFlowSpin,equipFlow,chooseFlow,toggleVariant,stageLeaderboard,parseAdminCommand,banUntil,banMinutes,STYLE_IDS} from '../progression.js';
 import {selectedVariants} from '../progression.js';
 import {FLOW_IDS} from '../flow.js';
-import {ENGINE_VERSION} from '../match-audit.js';
+import {ENGINE_VERSION,PRODIGY_ENGINE_VERSION} from '../match-audit.js';
 import {replayMatch} from './game-replay.mjs';
 import {rulesFor,MATCH_RULES} from '../match-rules.js';
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
@@ -53,7 +53,7 @@ export function createGameService(store,{choose=chooseSpin}={}){
    const outcome=['finished','abandoned','opponent-left'].includes(input.outcome)?input.outcome:fail('Invalid outcome.');
    const replay=outcome==='abandoned'?{score:[0,0],stats:{},team:0}:replayMatch(match.settings.auditPlan,input.audit,{wallSeconds:Math.max(0,(now-match.startedAt)/1000),outcome});
    const {team,stats,score}=replay;
-   const league=await tx.leaderboard(),settled=settleProgress(profile,{matchId:match.id,character:match.character,team,score,stats,format:match.format,abandoned:outcome==='abandoned',opponentAbandoned:outcome==='opponent-left',leagueOpen:league.started===true&&!league.ended,rewardsPaused:match.settings.auditPlan?.engine===ENGINE_VERSION&&PRODIGY_EVENT.rewardsPaused});
+   const league=await tx.leaderboard(),settled=settleProgress(profile,{matchId:match.id,character:match.character,team,score,stats,format:match.format,abandoned:outcome==='abandoned',opponentAbandoned:outcome==='opponent-left',leagueOpen:league.started===true&&!league.ended,rewardsPaused:[ENGINE_VERSION,PRODIGY_ENGINE_VERSION].includes(match.settings.auditPlan?.engine)&&PRODIGY_EVENT.rewardsPaused});
    await tx.finishMatch(match.id,outcome,hash,{score,team,stats});await tx.saveProfile(actor,settled.progress);
    if(settled.points)await tx.points(actor,match.character,settled.points);result={profile:settled.progress,money:settled.money,points:settled.points,xp:settled.xp};
   }else if(action==='appeal'){

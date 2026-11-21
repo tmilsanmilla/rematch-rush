@@ -3,9 +3,9 @@ import {FLOW_ROSTER,flowOf,remainingMoveSeconds} from './flow.js?v=3';
 import {createGameAccount} from './game-account.js?v=7';
 import {accountSettings,AVATAR_COLORS,AVATAR_FONTS,normaliseProgress,levelProgress,buyFlowSpin,equipFlow,chooseFlow,FLOW_SPIN_PRICES,settleProgress,buySpin,toggleVariant,selectedVariants,variantUnlocks,moveQuests,QUESTS,SPIN_PRICES} from './progression.js?v=7';
 import { MATCH_RULES, ONLINE_FORMATS, rulesFor } from './match-rules.js?v=2';
-import { Game, ACTION_COOLDOWNS } from './game.js?v=28';
-import { ROSTER, getSkills } from './characters.js?v=13';
-import { OnlineSession } from './online.js?v=18';
+import { Game, ACTION_COOLDOWNS } from './game.js?v=29';
+import { ROSTER, getSkills } from './characters.js?v=14';
+import { OnlineSession } from './online.js?v=19';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];

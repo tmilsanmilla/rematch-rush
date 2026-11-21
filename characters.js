@@ -1,6 +1,6 @@
-import {DUO_ROSTER,duoSkills,duoSkill,duoAwaken,tickDuo} from './prodigy-duo.js?v=1';
+import {DUO_ROSTER,duoSkills,duoSkill,duoAwaken,tickDuo} from './prodigy-duo.js?v=2';
 import {awakeningScene} from './awakening-scenes.js?v=2';
-import {FLOW_CHARACTERS,expansionSkills,expansionSkill,expansionAwakened,tickExpansion} from './flow-characters.js?v=13';
+import {FLOW_CHARACTERS,expansionSkills,expansionSkill,expansionAwakened,tickExpansion} from './flow-characters.js?v=14';
 import {flowPass} from './flow.js?v=3';
 import {dlsiSkills,activateDlsi,awakenDlsi,tickDlsi} from './dlsi.js?v=4';
 const S = (name, cooldown, description, extra = {}) => ({ name, cooldown, description, ...extra });

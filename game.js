@@ -1,16 +1,17 @@
-import {duoPower,duoExtra,afterDuoKick,selectDuoCopy,tickDuoStop,startDuoDuel,duoDuelInput,tickDuoDuel,drawDuo,duoCutsceneView} from './prodigy-duo.js?v=1';
+import {curvePoint,curveVelocity,curveProgress,curveCrossing} from './curve-flight.js?v=1';
+import {duoPower,duoExtra,afterDuoKick,selectDuoCopy,tickDuoStop,startDuoDuel,duoDuelInput,tickDuoDuel,drawDuo,duoCutsceneView} from './prodigy-duo.js?v=2';
 import {cosmeticLoadout,prepareMvp,drawGoalCard,drawGoalEffect,drawMvp} from './cosmetics.js?v=1';
 import {FLOW_ROSTER} from './flow.js?v=3';
 import {applyAwakeningView,drawAwakeningScene,drawFootballPose} from './awakening-scenes.js?v=2';
 import {FLOW_IDS,activeFlow,flowModifiers,flowStunScale,activateFlow,tickFlow,addFlow,addExperience,MATCH_XP,tickExperience,drawFlow} from './flow.js?v=3';
-import {drawExpansion,drawExpansionScene} from './flow-characters.js?v=13';
-import {ENGINE_VERSION,LEGACY_ENGINE_VERSION,seededRandom,recordInput,recordStep} from './match-audit.js?v=7';
+import {drawExpansion,drawExpansionScene} from './flow-characters.js?v=14';
+import {ENGINE_VERSION,LEGACY_ENGINE_VERSION,seededRandom,recordInput,recordStep} from './match-audit.js?v=8';
 import {tickDlsi,dlsiAction,dlsiCounter,dlsiQte,drawDlsi,drawDlsiScene} from './dlsi.js?v=4';
 import { initPenalties, updatePenalties, resolvePenalty, drawTiebreakPitch } from './penalties.js?v=3';
 import { rulesFor,SHOT_CHARGE } from './match-rules.js?v=2';
 export { SHOT_CHARGE } from './match-rules.js?v=2';
-import {ROSTER,getSkills,activateSkill,activateAwakening,tickAbilities} from './characters.js?v=13';
-import {selectBotCharacter,balanceBotCharacters,updateBotPlayer as updateBotBrain} from './bot-brain.js?v=7';
+import {ROSTER,getSkills,activateSkill,activateAwakening,tickAbilities} from './characters.js?v=14';
+import {selectBotCharacter,balanceBotCharacters,updateBotPlayer as updateBotBrain} from './bot-brain.js?v=8';
 
 const TAU=Math.PI*2, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const COLORS=['#4d94ff','#f16b58'];
@@ -189,7 +190,7 @@ export class Game {
   const b=this.state.ball,finish=b.finish,p=this.state.players.find(player=>player.id===finish?.shooterId);
   if(!p||p.team===defendingTeam||b.cannotScore||finish.creditAwarded||finish.ultraShot||finish.exemptCredit||b.scriptedGoal||b.scriptedReturn||finish.source==='reflection')return false;
   const direction=defendingTeam?1:-1,speed=b.vx*direction;
-  if(!goal){const flight=((defendingTeam?FIELD.right:FIELD.left)-b.x)/(b.vx||1),y=b.y+b.vy*flight,z=b.z+b.vz*flight-220*flight*flight;if(speed<300||flight<0||flight>1.2||y<FIELD.goalTop||y>FIELD.goalBottom||z>=100)return false;}
+  if(!goal){const curved=b.gyro?curveCrossing(b.gyro,defendingTeam?FIELD.right:FIELD.left):null,flight=b.gyro?(curved?.remaining??-1)/MOTION_PACE:((defendingTeam?FIELD.right:FIELD.left)-b.x)/(b.vx||1),y=curved?.y??b.y+b.vy*flight,z=curved?.z??b.z+b.vz*flight-220*flight*flight;if(speed<300||flight<0||flight>1.2||y<FIELD.goalTop||y>FIELD.goalBottom||z>=100)return false;}
   finish.creditAwarded=true;p.shotsOnTarget=(p.shotsOnTarget||0)+1;p.ultraCharge=Math.min(3,(p.ultraCharge||0)+1);this.options.onEvent?.({type:'shot-on-target',playerId:p.id,ultraCharge:p.ultraCharge});return true;
  }
  opponent(p){const rivals=this.state.players.filter(q=>q.team!==p.team);return rivals.find(q=>q.id===this.state.ball.owner)||rivals.sort((a,b)=>this.distance(p,a)-this.distance(p,b))[0];}
@@ -325,7 +326,7 @@ export class Game {
    if(close&&!this.autoDribbling(enemy)){tx=clamp(enemy.x+(k.team?18:-18),home-55,home+55);ty=MID.y+(enemy.y-MID.y)*.55;}
    const incoming=b.owner===null&&(k.team===0?b.vx<0:b.vx>0);
    if(incoming){
-    const flight=(home-b.x)/(b.vx||1),target=b.y+b.vy*flight+.5*b.vx*(b.curve||0)*flight*flight;
+    const curved=b.gyro?curveCrossing(b.gyro,home):null,flight=b.gyro?(curved?.remaining??-1)/MOTION_PACE:(home-b.x)/(b.vx||1),target=curved?.y??b.y+b.vy*flight+.5*b.vx*(b.curve||0)*flight*flight;
     if(b.lastKickTeam!==k.team&&b.lastKickAgo<keeperReactionDelay(b)){ty=k.y;tx=home;}
     else if(flight>0&&flight<3){
      ty=clamp(target,FIELD.goalTop+8,FIELD.goalBottom-8);tx=home;
@@ -338,21 +339,27 @@ export class Game {
    if(close&&this.distance(k,enemy)<26&&!(enemy.invincible>0)&&!(enemy.dribble>0)&&!this.autoDribbling(enemy)&&!enemy.motion){this.keeperCatch(k,false);enemy.stun=.35;enemy.motion=null;}
   }
  }
- keeperCatch(k,shot=true){const backpass=this.state.ball.lastKickTeam===k.team&&this.state.ball.owner===null;if(shot&&!backpass)this.creditOnTarget(k.team);this.botShot=null;this.shotReplay=[];this.shotLeadIn=null;this.shotStartedAt=null;const b=this.state.ball;b.owner=k.id;b.z=b.vx=b.vy=b.vz=0;b.finish=null;b.shotType='normal';k.backpass=backpass;k.holding=backpass?.18:2;if(shot&&!backpass)k.saveStreak++;this.effect('save',k.x,k.y,COLORS[k.team],.8);this.options.onEvent?.({type:backpass?'keeper-receive':'save',team:k.team});this.notify(backpass?'Keeper preparing a clearance':`${k.team===this.localTeam?'Your':'Rival'} keeper · saved`);}
- updateBall(dt){const s=this.state,b=s.ball;if(b.duoScreamer&&b.gyro){const r=b.gyro,sc=b.duoScreamer;if(1-r.left/r.duration>=sc.at&&sc.left>0){sc.left-=dt;if(sc.left<=0){r.origin={x:b.x,y:b.y};r.target={x:b.lastKickTeam?68:1132,y:clamp(350-(b.y-350)*.5,275,425)};r.duration=r.left=.22;r.bend=0;sc.at=Infinity;}return;}}if(b.flowPass?.curved&&b.owner==null&&!b.perfectPass){const target=s.players.find(p=>p.id===b.flowPass.targetId);if(target){const speed=Math.hypot(b.vx,b.vy),angle=Math.atan2(target.y-b.y,target.x-b.x),t=1-Math.exp(-3*dt);b.vx+=(Math.cos(angle)*speed-b.vx)*t;b.vy+=(Math.sin(angle)*speed-b.vy)*t;}}if(b.perfectPass)return;if(b.gyro){const r=b.gyro;r.left=Math.max(0,r.left-this.motionSeconds(dt));const t=1-r.left/r.duration,dx=r.target.x-r.origin.x,dy=r.target.y-r.origin.y,n=Math.hypot(dx,dy)||1,bend=Math.sin(Math.PI*t)*r.bend;b.x=r.origin.x+dx*t-dy/n*bend;b.y=r.origin.y+dy*t+dx/n*bend;b.z=Math.sin(Math.PI*t)*35;if((b.x<=FIELD.left||b.x>=FIELD.right)&&b.y>266&&b.y<434&&b.z<100&&!b.cannotScore){b.gyro=null;this.goal(b.x>=FIELD.right?0:1);return;}for(const k of s.keepers)if(this.distance(k,b)<32&&b.z<38&&!(b.finish&&b.finish.roll<b.finish.chances[k.team])){b.gyro=null;this.keeperCatch(k);return;}if(r.left===0){b.gyro=null;b.vx=b.vy=b.vz=b.z=0;}return;}if(b.scriptedGoal){const shot=b.scriptedGoal;shot.left=Math.max(0,shot.left-this.motionSeconds(dt));const t=1-shot.left/shot.duration;b.x=shot.from.x+(shot.to.x-shot.from.x)*t;b.y=shot.from.y+(shot.to.y-shot.from.y)*t+Math.sin(Math.PI*t)*(shot.curve||0)*100;b.z=Math.sin(Math.PI*t)*70;if(shot.left===0){b.scriptedGoal=null;this.goal(shot.team);}return;}b.pickupDelay=Math.max(0,(b.pickupDelay||0)-dt);if(b.owner!==null){const p=s.players.find(p=>p.id===b.owner)||s.keepers.find(k=>k.id===b.owner);if(p){b.x=p.x+Math.cos(typeof p.id==='string'?p.angle||0:Math.atan2(p.aim.y-p.y,p.aim.x-p.x))*23;b.y=p.y+Math.sin(typeof p.id==='string'?p.angle||0:Math.atan2(p.aim.y-p.y,p.aim.x-p.x))*23;if(p.motion?.feint){const sway=Math.sin(clamp(1-p.motion.left/p.motion.duration,0,1)*TAU)*10;b.x-=Math.sin(p.angle)*sway;b.y+=Math.cos(p.angle)*sway;}b.z=p.ability?.dlStreetRoute?.stage==='flick'?Math.sin(clamp(1-p.ability.dlStreetRoute.left/.55,0,1)*Math.PI)*65:this.autoDribbling(p)?7+Math.sin(s.elapsed*20)*5:0;}return;}
+ tryKeeperSave(k){const b=this.state.ball;
+  if(b.skillUnsaveable?.shooterId===b.lastTouch&&b.lastKickTeam!==k.team||b.scriptedGoal||b.scriptedReturn||b.lastKickTeam===k.team&&(k.team?b.vx<=0:b.vx>=0))return false;
+  if(b.gyro&&b.finish?.chances[k.team]>=.98&&b.finish.roll<b.finish.chances[k.team])return false;
+  const power=b.savePower||b.power,delay=keeperReactionDelay(b),reacted=b.lastKickTeam===k.team||!b.finish||b.finish.source==='distribution'||b.lastKickAgo>=delay;
+  const settled=clamp((b.lastKickAgo-delay)/.25,0,1),reach=reacted?(k.dive>0?32+8*settled:22+6*settled)-power*.035:10;
+  if((reacted||Math.hypot(b.vx,b.vy)<300)&&this.distance(k,b)<reach&&b.z<(b.topspin?105:k.dive>0?95:38)&&k.holding<=0){this.keeperCatch(k);return true;}return false;
+ }
+ keeperCatch(k,shot=true){const backpass=this.state.ball.lastKickTeam===k.team&&this.state.ball.owner===null;if(shot&&!backpass)this.creditOnTarget(k.team);this.botShot=null;this.shotReplay=[];this.shotLeadIn=null;this.shotStartedAt=null;const b=this.state.ball;b.gyro=null;b.duoScreamer=null;b.duoAbsolute=false;b.duoAbsoluteTarget=null;b.owner=k.id;b.z=b.vx=b.vy=b.vz=0;b.finish=null;b.shotType='normal';k.backpass=backpass;k.holding=backpass?.18:2;if(shot&&!backpass)k.saveStreak++;this.effect('save',k.x,k.y,COLORS[k.team],.8);this.options.onEvent?.({type:backpass?'keeper-receive':'save',team:k.team});this.notify(backpass?'Keeper preparing a clearance':`${k.team===this.localTeam?'Your':'Rival'} keeper · saved`);}
+ updateBall(dt){const s=this.state,b=s.ball;if(b.duoScreamer&&b.gyro){const r=b.gyro,sc=b.duoScreamer;if(1-r.left/r.duration>=sc.at&&sc.left>0){sc.left-=dt;if(sc.left<=0){r.origin={x:b.x,y:b.y};r.target={x:b.lastKickTeam?68:1132,y:clamp(350-(b.y-350)*.5,275,425)};r.duration=r.left=.22;r.bend=0;sc.at=Infinity;}return;}}if(b.flowPass?.curved&&b.owner==null&&!b.perfectPass){const target=s.players.find(p=>p.id===b.flowPass.targetId);if(target){const speed=Math.hypot(b.vx,b.vy),angle=Math.atan2(target.y-b.y,target.x-b.x),t=1-Math.exp(-3*dt);b.vx+=(Math.cos(angle)*speed-b.vx)*t;b.vy+=(Math.sin(angle)*speed-b.vy)*t;}}if(b.perfectPass)return;if(b.gyro){const r=b.gyro,start=curveProgress(r),end=Math.min(1,start+this.motionSeconds(dt)/r.duration),distance=Math.hypot(r.target.x-r.origin.x,r.target.y-r.origin.y),steps=Math.max(1,Math.min(256,Math.ceil((distance+Math.PI*Math.abs(r.bend))*(end-start)/10)));
+   for(let i=1;i<=steps;i++){const t=start+(end-start)*i/steps;r.left=Math.max(0,r.duration*(1-t));Object.assign(b,curvePoint(r,t),curveVelocity(r,t));
+    for(const k of s.keepers)if(this.tryKeeperSave(k))return;
+    if((b.x<=FIELD.left||b.x>=FIELD.right)&&b.y>266&&b.y<434&&b.z<100&&!b.cannotScore){b.gyro=null;this.goal(b.x>=FIELD.right?0:1);return;}
+   }
+   if(r.left<=1e-9){b.gyro=null;if(r.continueFlight){b.z=b.vz=0;}else b.vx=b.vy=b.vz=b.z=0;}return;}
+  if(b.scriptedGoal){const shot=b.scriptedGoal;shot.left=Math.max(0,shot.left-this.motionSeconds(dt));const t=1-shot.left/shot.duration;b.x=shot.from.x+(shot.to.x-shot.from.x)*t;b.y=shot.from.y+(shot.to.y-shot.from.y)*t+Math.sin(Math.PI*t)*(shot.curve||0)*100;b.z=Math.sin(Math.PI*t)*70;if(shot.left===0){b.scriptedGoal=null;this.goal(shot.team);}return;}b.pickupDelay=Math.max(0,(b.pickupDelay||0)-dt);if(b.owner!==null){const p=s.players.find(p=>p.id===b.owner)||s.keepers.find(k=>k.id===b.owner);if(p){b.x=p.x+Math.cos(typeof p.id==='string'?p.angle||0:Math.atan2(p.aim.y-p.y,p.aim.x-p.x))*23;b.y=p.y+Math.sin(typeof p.id==='string'?p.angle||0:Math.atan2(p.aim.y-p.y,p.aim.x-p.x))*23;if(p.motion?.feint){const sway=Math.sin(clamp(1-p.motion.left/p.motion.duration,0,1)*TAU)*10;b.x-=Math.sin(p.angle)*sway;b.y+=Math.cos(p.angle)*sway;}b.z=p.ability?.dlStreetRoute?.stage==='flick'?Math.sin(clamp(1-p.ability.dlStreetRoute.left/.55,0,1)*Math.PI)*65:this.autoDribbling(p)?7+Math.sin(s.elapsed*20)*5:0;}return;}
   if(b.topspin&&Math.abs((b.flightGoalX??(b.vx>0?FIELD.right:FIELD.left))-b.x)<100&&b.z>70){b.z=70;b.vz=-180;}const motionDt=this.motionSeconds(dt),speed=Math.hypot(b.vx,b.vy),steps=Math.max(1,Math.ceil(speed*motionDt/12)),step=motionDt/steps;for(let i=0;i<steps;i++){if(b.knuckle)b.curve=Math.sin(this.motionSeconds(this.state.elapsed)*13)*1.7;if(b.curve){const a=b.curve*step*(Math.abs(b.curve)>3?.12:1),c=Math.cos(a),si=Math.sin(a),vx=b.vx;b.vx=vx*c-b.vy*si;b.vy=vx*si+b.vy*c;}b.x+=b.vx*step;b.y+=b.vy*step;if(b.z>0||b.vz>0){b.z+=b.vz*step;b.vz-=440*step;if(b.z<=0){b.z=0;b.vz=Math.abs(b.vz)>.65*100?-b.vz*.24:0;if(b.distribution&&b.distribution.landedAge===null)b.distribution.landedAge=0;this.effect('bounce',b.x,b.y,'#e9f3d6',.25);}}
    if(b.y<FIELD.top+8){b.y=FIELD.top+8;b.vy=Math.abs(b.vy)*.85;}if(b.y>FIELD.bottom-8){b.y=FIELD.bottom-8;b.vy=-Math.abs(b.vy)*.85;}
    if((b.x<FIELD.left||b.x>FIELD.right)&&b.y>FIELD.goalTop+6&&b.y<FIELD.goalBottom-6&&b.z<100&&!b.cannotScore){this.goal(b.x>=FIELD.right?0:1);return;}
    const openGoal=!b.cannotScore&&b.y>FIELD.goalTop+6&&b.y<FIELD.goalBottom-6&&b.z<100;
    if(!openGoal&&b.x<FIELD.left+7){b.x=FIELD.left+7;b.vx=Math.abs(b.vx)*.84;}if(!openGoal&&b.x>FIELD.right-7){b.x=FIELD.right-7;b.vx=-Math.abs(b.vx)*.84;}
-   for(const k of s.keepers){
-    if(b.skillUnsaveable?.shooterId===b.lastTouch&&b.lastKickTeam!==k.team||b.scriptedReturn||b.lastKickTeam===k.team&&(k.team?b.vx<=0:b.vx>=0))continue;
-    // Both sides earn their full physical reach after reacting. A fast close
-    // release cannot trigger an instant save; slow loose balls can be collected.
-    const power=b.savePower||b.power,delay=keeperReactionDelay(b),reacted=b.lastKickTeam===k.team||!b.finish||b.finish.source==='distribution'||b.lastKickAgo>=delay;
-    const settled=clamp((b.lastKickAgo-delay)/.25,0,1),reach=reacted?(k.dive>0?32+8*settled:22+6*settled)-power*.035:10;
-    if((reacted||Math.hypot(b.vx,b.vy)<300)&&this.distance(k,b)<reach&&b.z<(b.topspin?105:k.dive>0?95:38)&&k.holding<=0){this.keeperCatch(k);return;}
-   }
+   for(const k of s.keepers)if(this.tryKeeperSave(k))return;
   }
   const friction=b.noFrictionFor>0?1:Math.exp(-(b.z>0?.08:.42)*motionDt);b.vx*=friction;b.vy*=friction;if(Math.hypot(b.vx,b.vy)<7){b.vx=b.vy=0;}if(b.z>10)this.effect('air',b.x,b.y,b.color||'#f9e8a1',.18);
  }

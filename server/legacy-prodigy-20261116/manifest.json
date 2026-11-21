@@ -1,0 +1,18 @@
+{
+  "engine": "prodigy-duo-20261116",
+  "source": "cde4651807aa6406a29932e9790b2a5c57bd30ca",
+  "files": {
+    "game.js": "67ad1be73f893c4132504727c6c55e862bb391468f9eb8d4dbc845995e88a3fa",
+    "characters.js": "16b563866cfae3bf65ace9d89bdb0c78ae24044498550c81ea20a8486b6fccba",
+    "bot-brain.js": "9e471691f57887d4ea0728dcaa783c03ae71cbc878d7a9fc5db1e08b74fef12a",
+    "dlsi.js": "6bee61f456a046fb0a48eb36a5730ca2c45c2fff4f94baa392517613b3de1061",
+    "flow-characters.js": "5cf3a7c5529b6d7d58222abf5699ed3b8ae146fd76885962dc7913c5bb57c900",
+    "flow.js": "931cd57833e1edc0399fc9ff375ce2d7fad4433ad4339b410a7b2188f9633002",
+    "match-audit.js": "56f3847dccc07b442d6af4878e71bbd6fa600863d92ed12a2e88ec136f7eec6b",
+    "match-rules.js": "1051e3d6ac6f309cab674a71e9413fee7c29a8a07a65885322e9f136a0045848",
+    "penalties.js": "61a22e2e063f9d89be54e0de45b14b4167b3cedf6c304f4ff6137e641397634b",
+    "awakening-scenes.js": "7895560267362b6f2f6fd1d2a798cfac43b644cc5daa10dbc294d005966f65bc",
+    "prodigy-duo.js": "68148d1ac6d827ea8d6d3ce1cb7311c71146d5f240dfe60ed73b647a0e5239c8",
+    "cosmetics.js": "393e7069eca88997b67790565a7fa00d5c53f51074716cfedc73c6b313dd4ce4"
+  }
+}

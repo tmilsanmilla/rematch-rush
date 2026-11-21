@@ -42,3 +42,15 @@ The five-minute signed grant limit therefore remains a distinct limitation.
 
 The local rehearsal page is synthetic, account-free rendering/interaction QA;
 it is not proof of production authenticated first-profile or native SQL flows.
+
+## November 21 balance
+
+Passive curves retain the kick's released power and placement error. Keepers
+track the curved route and check the whole travelled segment before the goal
+line, using the same reaction delay and reach on both teams. Powerful close
+releases still allow goals before the keeper reacts; explicit scripted finishers
+keep their intended behavior. Perfection Shot has a vulnerable one-second
+windup and retains its 45-second cooldown across kickoffs.
+
+Protocol v9 separates the updated simulation. The November 16 engine is frozen
+for already-started match receipts, with the existing event reward pause retained.
