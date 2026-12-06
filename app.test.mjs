@@ -709,7 +709,16 @@ test('replay UI uses the engine permission so offline humans can skip bot goals'
  const match=state(); Object.assign(match,{phase:'replay',scorer:1,scorerTeam:1}); app.updateHUD(match);
  assert.equal(app.node('#skip-replay').hidden,false); allowed=false; app.updateHUD(match); assert.equal(app.node('#skip-replay').hidden,true);
 });
-test('Flow menu describes all23 real effects and unlimited free spins without spending guest money',()=>{const app=appHarness({money:100});app.click('flows');const html=app.node('#modal-content').innerHTML;assert.match(html,/FIND YOUR FLOW/);assert.match(html,/FREE ∞/);assert.match(html,/Money and XP are paused/);for(const f of FLOW_ROSTER)assert.ok(html.includes(f.name));assert.equal(app.node('#wallet-balance').textContent,'');assert.equal(app.node('#wallet-balance').hidden,true);assert.doesNotMatch(html,/data-action="flow-spin"[^>]*disabled/);});
+test('Flow menu shows the Lucky requirement and disables the purchase below level 15',()=>{
+ const app=appHarness({money:100,xp:11899});
+ app.click('flows');
+ const html=app.node('#modal-content').innerHTML;
+ assert.match(html,/FIND YOUR FLOW/);
+ assert.match(html,/Flow spin · FREE ∞/);
+ assert.match(html,/data-type="lucky" disabled>Lucky Flow · unlocks at level 15/);
+ for(const f of FLOW_ROSTER)assert.ok(html.includes(f.name));
+ assert.equal(app.node('#wallet-balance').hidden,true);
+});
 
 test('account control renders a circular pixel initial and exposes persistent avatar controls and Pixel linking',()=>{const app=appHarness({name:'Raven',settings:{avatarColor:'#2e5195',avatarFont:'pixel'}});assert.match(app.node('#profile-avatar').innerHTML,/<rect/);assert.equal(app.node('#profile-avatar').style.backgroundColor,'#2e5195');app.click('profile');const html=app.node('#modal-content').innerHTML;assert.match(html,/Circle color/);assert.match(html,/Initial font/);assert.match(html,/Link account to Pixel Pulse/);assert.match(html,/Highly recommended/);assert.match(html,/Save on this device/);app.click('settings');assert.match(app.node('#modal-content').innerHTML,/Guest progress and preferences are saved only on this device/);});
 
@@ -719,9 +728,9 @@ test('guest spins are free while old device money remains inaccessible',async()=
  const app=appHarness({money:9999,xp:11900});await app.spin();await app.spinFlow('normal');
  assert.equal(app.accountMutations.length,0);assert.equal(app.getProfile().money,9999);assert.equal(app.node('#wallet-balance').hidden,true);assert.equal(app.node('#spin-button').disabled,false);assert.equal(app.node('[data-action="lucky-spin"]').disabled,false);assert.equal(app.node('#spins-count').textContent,'∞');
 });
-test('guest match settlement pauses new XP/money while preserving old balances',async()=>{
+test('guest settlement saves earned XP and preserves device money',async()=>{
  const app=appHarness({money:77});app.setReceipt({id:'guest-no-currency',account:false,settled:false,character:'none',format:'bot-standard'});
- await app.settleRound({score:[1,0],players:[{id:0,stats:{xp:100,goals:1}}]});assert.equal(app.getProfile().money,77);assert.equal(app.getProfile().xp,0);assert.equal(app.accountMutations.length,0);assert.doesNotMatch(app.node('#match-earnings').textContent,/\$/);assert.match(app.node('#match-earnings').textContent,/Money and XP are paused/);
+ await app.settleRound({score:[1,0],players:[{id:0,stats:{xp:100,goals:1}}]});assert.equal(app.getProfile().money,77);assert.equal(app.getProfile().xp,100);assert.equal(app.accountMutations.length,0);assert.doesNotMatch(app.node('#match-earnings').textContent,/\$/);assert.match(app.node('#match-earnings').textContent,/\+100 XP/);
 });
 
 test('Settings and How to Play expose only the fixed Rematch problem-report URL, with no account details or provider selector',()=>{

@@ -1,0 +1,20 @@
+{
+  "engine": "prodigy-keeper-balance-20261121",
+  "source": "c9365a6b1f4632207414b09bdfbaf76fa0feb885",
+  "files": {
+    "game.js": "2c6fb64f74cd1cc5f6c3f3d02f94a544022027a931ee729569079d61c9a131f9",
+    "wire-state.js": "f21c17ca09f2399b4d4c145a2c9987bcae6d39ec03c828ed1dbe28c59e590e3c",
+    "curve-flight.js": "25ce9348b63fb6db760c686b51c9ea317b9c00b8697b5c30982c7618f1c9fd11",
+    "prodigy-duo.js": "d836448a5431bfc4b068c9f40fe8903ef5a54f71eff0d04ee8a71f685dce1f8d",
+    "awakening-scenes.js": "7895560267362b6f2f6fd1d2a798cfac43b644cc5daa10dbc294d005966f65bc",
+    "cosmetics.js": "393e7069eca88997b67790565a7fa00d5c53f51074716cfedc73c6b313dd4ce4",
+    "flow.js": "931cd57833e1edc0399fc9ff375ce2d7fad4433ad4339b410a7b2188f9633002",
+    "flow-characters.js": "5cf3a7c5529b6d7d58222abf5699ed3b8ae146fd76885962dc7913c5bb57c900",
+    "match-audit.js": "cbbed388f69c12bb3b73cf03e6aa7d22b790642a3b652cc160b83751f6d62e64",
+    "dlsi.js": "6bee61f456a046fb0a48eb36a5730ca2c45c2fff4f94baa392517613b3de1061",
+    "penalties.js": "61a22e2e063f9d89be54e0de45b14b4167b3cedf6c304f4ff6137e641397634b",
+    "match-rules.js": "1051e3d6ac6f309cab674a71e9413fee7c29a8a07a65885322e9f136a0045848",
+    "characters.js": "14d4221598f529112c7488dfaa004d166caea7577ee35a97e0207ba9c48f4117",
+    "bot-brain.js": "0abc24bf4f52448ed03cf9945e2c13ef65fbd60e56451d59984d085a108207e0"
+  }
+}

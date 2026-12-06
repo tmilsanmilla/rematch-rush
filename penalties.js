@@ -1,5 +1,5 @@
 import {SHOT_CHARGE} from './match-rules.js?v=2';
-import {MATCH_XP,addExperience} from './flow.js?v=2';
+import {MATCH_XP,addExperience} from './flow.js?v=4';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const random=g=>g.options.botRandom||Math.random;
 export function initPenalties(g){

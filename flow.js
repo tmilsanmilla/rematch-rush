@@ -62,9 +62,19 @@ export function tickFlow(g,p,dt){p.flowLeft=Math.max(0,(p.flowLeft||0)-dt);p.flo
 export function flowStunScale(p){const m=p.flowMods||{};if(m.noStun||m.ignoreStun&&p.flowRandom?.()<.2)return 0;return m.stun??1;}
 export function flowPass(g,p){return flowModifiers(g,p);}
 // Match records are bounded to 1,800s and 500 of each scored statistic.
-export const MATCH_XP=Object.freeze({perSecond:1,goal:100,assist:50,max:1800+500*100+500*50});
+export const MATCH_XP=Object.freeze({teamPossession:2,neutralPossession:1,goal:100,assist:50,max:3600+500*100+500*50});
 export function addExperience(p,amount){if(!p?.stats||!Number.isFinite(amount)||amount<=0)return;p.stats.xp=Math.min(MATCH_XP.max,Math.max(0,Number.isFinite(p.stats.xp)?p.stats.xp:0)+amount);}
-export function tickExperience(g,dt){if(g.state.phase!=='play'||!Number.isFinite(dt)||dt<=0||['setup','result'].includes(g.state.penalty?.phase))return;for(const p of g.state.players)addExperience(p,MATCH_XP.perSecond*dt);}
+export function tickExperience(g, dt) {
+ const {phase, penalty, players, ball} = g.state;
+ if (phase !== 'play' || !Number.isFinite(dt) || dt <= 0 || ['setup', 'result'].includes(penalty?.phase)) return;
+ const carrier = players.find(player => player.id === ball.owner);
+ for (const player of players) {
+  const rate = carrier
+   ? (carrier.team === player.team ? MATCH_XP.teamPossession : 0)
+   : MATCH_XP.neutralPossession;
+  addExperience(player, rate * dt);
+ }
+}
 export function drawFlow(g,c,p){if(!(p.flowLeft>0))return;const f=flowOf(activeFlow(p));if(!f||f.aura==='none')return;c.save();c.translate(p.x,p.y);c.strokeStyle=f.color;c.fillStyle=f.color;c.lineWidth=f.rarity==='undisputed'?3:2;const t=g.state.elapsed||0,r=f.rarity==='undisputed'?40:29;
  if(f.aura.includes('target')){for(const radius of[r,r*.6]){c.beginPath();c.arc(0,0,radius,0,Math.PI*2);c.stroke();}c.beginPath();c.moveTo(-r-8,0);c.lineTo(r+8,0);c.moveTo(0,-r-8);c.lineTo(0,r+8);c.stroke();if(f.aura==='royal-target'){for(let i=0;i<8;i++){const t=i*Math.PI/4;c.save();c.rotate(t);c.fillRect(r+4,-3,7,7);c.restore();}}}
  else if(f.aura.includes('lightning')||f.aura.includes('crimson')||f.aura.includes('fire')){for(let i=0;i<5;i++){const x=-r+i*r/2;if(f.aura.includes('fire'))c.strokeStyle=i%2?'#ff923d':'#c17aff';c.beginPath();c.moveTo(x,25);c.lineTo(x+Math.sin(t*12+i)*12,-8);c.lineTo(x-5,-15);c.lineTo(x+9,-r-15);c.stroke();}}

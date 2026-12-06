@@ -1,5 +1,5 @@
 import {passiveCurve} from './curve-flight.js?v=1';
-import {awakeningScene} from './awakening-scenes.js?v=2';
+import {awakeningScene} from './awakening-scenes.js?v=3';
 // Prodigy Duo & The Chameleon. Shared, deterministic simulation; no DOM/storage.
 const S=(name,cooldown,description,extra={})=>({name,cooldown,description,...extra});
 const PURPLE='#bc77ff',CYAN='#58eaff',PINK='#ff579c';
@@ -18,14 +18,16 @@ function route(g,p,parts,done,protectedMove=true){const v=A(p),version=(v.duoRou
  g.schedule(part.wait?part.t:g.motionDuration(part.t),()=>{v.duoBlockCheck=null;next();});};next();}
 function wind(g,p,duration,power,fire,{protectedMove=false}={}){const version=p.possessionVersion;p.shotWindup={duration,left:duration,power,autoDribble:protectedMove};p.recovery=Math.max(p.recovery,duration);if(protectedMove)p.invincible=Math.max(p.invincible,duration);aura(p,duration+.7);g.schedule(duration,()=>{p.shotWindup=null;if(g.state.phase==='play'&&own(g,p)&&p.possessionVersion===version&&p.stun<=0)fire();});}
 function gyro(g,p,power,{bend=.18,air=false,unsaveable=false,aim=p.aim}={}){const target={...aim};if(!g.kick(p,power,{accuracy:1,perfectAim:true,color:color(p),air,savePower:unsaveable?100:power}))return false;const b=g.state.ball,duration=Math.max(.25,Math.min(1.3,dist(b,target)/1500));b.gyro={origin:{x:b.x,y:b.y},target,duration,left:duration,bend:g.width*bend*(g.random()<.5?-1:1),height:air?70:0};b.binary=p.character==='prodigy';if(unsaveable&&b.finish)b.finish.chances[1-p.team]=.985;return true;}
-function scene(g,p,lines,done,kind='awakening-pose',duration=2.5){g.cutscene(duration,lines,color(p),done,{kind,actorId:p.id,presentation:{...awakeningScene(p,{title:lines.at(-1),kind}),actorId:p.id}});}
+function scene(g,p,lines,done,kind='awakening-pose',duration=2.5,intro=false){
+ g.cutscene(duration,lines,color(p),done,{kind,actorId:p.id,presentation:{...awakeningScene(p,{title:lines.at(-1),kind,intro}),actorId:p.id}});
+}
 function newFollow(p,name,seconds){A(p).duoFollow={name,left:6};cd(p,1,seconds);}
 const follows={heel:S('Heel Flick',25,'Follow-up: pause 0.25s, flick an airborne quarter-field ball and chase it. Invincibility while carrying; aerial-bypass moves can intercept.',{followup:true}),textbook:S('Textbook Manipulation',23,'Follow-up: dash to the defender who cancelled Stepover Chain, turn around them, then unlock Screamer.',{followup:true}),fall:S('Fall On Me',25,'Follow-up with a teammate: chip to them for an aerial 100-power slice toward your cursor; unsaveable on target from the opponent’s half.',{followup:true}),screamer:S('Screamer',30,'Follow-up: vulnerable 1s windup into a 95-power airborne shot. Pause after two thirds of the route for 1s, then change direction toward goal.',{followup:true})};
 export function duoSkills(p,isAwake,hasBall,base){const v=A(p);if(p.character==='chameleon'){
  base[0]=v.duoCopy?S(`COPIED: ${v.duoCopy.name}`,v.duoCopy.cooldown,'One use of the selected copied move.',{followup:true}):isAwake?S('95% Copy',0,'Choose a player: copy an awakening move (never DLSI), once per awakening.',{once:true,used:!!v.duoCopyUsed}):base[0];
  if(v.duoSelecting)base[0]=S('Choose a player',0,'Click or tap a highlighted player before the timer ends.',{followup:true});
  if(isAwake){base[1]=S('COPIED: Serpent’s Domination',0,'Ball overhead: smash it to a teammate, or toward the cursor at 30 power.',{once:true,used:!!v.duoSerpentUsed});base[2]=v.duoAwakeOff?S('COPIED: Death Trap',0,'On-ball: an airborne 75-power shot with blue and purple aura.',{once:true,used:!!v.duoThirdUsed}):S('COPIED: Goal In Time',0,'On-ball: vulnerable 2s windup, then HIJACKED - CHAMELEON’S EGO for 1s and an instant goal. Losing the ball spends it.',{once:true,used:!!v.duoThirdUsed});}
- else{base[1]=S(v.duoDefensive?'Defensive Mode':'Offensive Mode',5,'Press to switch roles; benefits never stack.');base[2]=v.duoDefensive?hasBall?S('Try Me',30,'Carry a glitch aura for 5s without shooting. Being robbed stops time for 4s; no steal stuns you for 2s.'):S('Power Play',23,'Off-ball: third-field steal dash; stealing a carrier stops time for 3s. Being dribbled flings you across the field.'):v.duoCurve?S('Chameleon’s Curve',25,'Follow-up: 1s windup into a purple gyro shot.',{followup:true}):base[2];}}
+ else{base[1]=S(v.duoDefensive?'Defensive Mode':'Offensive Mode',5,'Press to switch roles; benefits never stack.');base[2]=v.duoDefensive?hasBall?S('Try Me',30,'Carry a glitch aura for 5s without shooting. An opponent’s steal is blocked, you keep the ball, and time stops for 4s. If no one steals, you are stunned.'):S('Power Play',23,'Off-ball: third-field steal dash; stealing a carrier stops time for 3s. Being dribbled flings you across the field.'):v.duoCurve?S('Chameleon’s Curve',25,'Follow-up: 1s windup into a purple gyro shot.',{followup:true}):base[2];}}
  if(p.character==='impulsive'){if(!hasBall)base[1]=S('Center Of Gravity',35,'Plant for 3s. Contact by an opposing carrier flips/stuns them for 2s and steals. Missing stuns you for 3s.');if(isAwake){base[0]=S('Two Steps Behind',25,'On-ball with teammate: teleport the ball to their feet and stun all opponents for 2s.');base[2]=S('KILL SHOT',0,'On-ball: a grey-field “Die.” cinematic into a nearly unsaveable 100-power trivela curve.',{once:true,used:!!v.duoKillUsed});}}
  if(p.character==='prodigy'){base[0]=hasBall?base[0]:isAwake?S('Shoulder Push',30,'Opposing carrier within a quarter-field: cinematic shove, 3s stun and possession.'):S('Off-Balance',30,'Dash an eighth-field and arm-swipe opponents. A carrier drops a 10-power ball; interrupting a charge stuns for 2s.');
  if(v.duoFollow)base[1]=follows[v.duoFollow.name]||base[1];else if(Math.abs(p.duoInputY||0)>Math.abs(p.duoInputX||0))base[1]=S('Crosswise Dismantle',19,DUO_ROSTER[2].skills[1].description);else if(p.duoInputX)base[1]=S('Magical Turn',23,DUO_ROSTER[2].skills[1].description);else base[1]=S('Stepover Chain',21,DUO_ROSTER[2].skills[1].description);
@@ -74,7 +76,7 @@ function useFollow(g,p){const v=A(p),name=v.duoFollow.name,b=g.state.ball;if(nam
 export function duoAwaken(g,p){if(!ids.has(p.character))return null;const v=A(p),has=own(g,p),b=g.state.ball;if(p.character==='prodigy'&&!has&&!(b.owner==null&&b.z>4&&dist(p,b)<150)&&!g.state.overtime)return fail(g,'Awaken with possession, a ball overhead, or in overtime.');
  v.duoCopyUsed=v.duoSerpentUsed=v.duoThirdUsed=v.duoKillUsed=v.duoHalfUsed=false;v.duoAwakeOff=!has;if(p.character==='chameleon')v.duoDefensive=!has;v.duoCopy=null;v.duoFollow=null;p.awakened=true;p.awakeningCharge=0;p.awakeningLeft=p.character==='prodigy'?80:p.character==='chameleon'&&has?65:60;p.cooldowns=[0,0,0,0,0,0];if(p.character==='prodigy'){p.duoExtraRemaining=2;if(p.flowLeft>0&&p.flow==='calculating-cold')p.flowDribbles=1;}p.stats.awakenings=(p.stats.awakenings||0)+1;v.awakeningActive=true;
  const lines=p.character==='chameleon'?has?DUO_ROSTER[0].awakening.quotes:['I AM… A DEFENDER!','MY ROLE IN THIS MATCH IS CHAMELEON DEFENSE!']:p.character==='prodigy'?g.state.overtime?['This is a one-shot match.']:has?DUO_ROSTER[2].awakening.quotes:['Let’s see if you’re worth a fraction of my maximum effort.']:DUO_ROSTER[1].awakening.quotes;
- scene(g,p,lines,()=>{aura(p,p.awakeningLeft);if((p.character==='chameleon'&&!has||p.character==='prodigy'&&!has&&b.owner==null&&b.z>0)&&!b.duoAbsolute&&b.duoAbsoluteTarget==null&&!b.flowPass?.absoluteProtected){p.x=b.x;p.y=b.y;Object.assign(b,{flowPass:null,perfectPass:null,scriptedGoal:null,magnusFlight:null,unstoppableAir:false});const q=g.state.players.find(q=>q.id===b.owner);if(q){q.shotWindup=null;q.dribble=q.invincible=0;}g.setOwner(p);}},p.character==='impulsive'?'impulsive-awakening':'awakening-pose',3.8);return true;
+ scene(g,p,lines,()=>{aura(p,p.awakeningLeft);if((p.character==='chameleon'&&!has||p.character==='prodigy'&&!has&&b.owner==null&&b.z>0)&&!b.duoAbsolute&&b.duoAbsoluteTarget==null&&!b.flowPass?.absoluteProtected){p.x=b.x;p.y=b.y;Object.assign(b,{flowPass:null,perfectPass:null,scriptedGoal:null,magnusFlight:null,unstoppableAir:false});const q=g.state.players.find(q=>q.id===b.owner);if(q){q.shotWindup=null;q.dribble=q.invincible=0;}g.setOwner(p);}},p.character==='impulsive'?'impulsive-awakening':'awakening-pose',3.8,true);return true;
 }
 export function duoPower(p){if(p.character==='chameleon'&&!A(p).duoDefensive)return 15;if(p.character==='impulsive')return A(p).duoEye>0?100:10;return 0;}
 export function duoExtra(p){return p.character==='prodigy'?(awake(p)?2:1):0;}
@@ -83,12 +85,26 @@ export function afterDuoKick(g,p,opts){const b=g.state.ball,v=A(p);if(opts.pass|
  if(!b.gyro){const bend=g.width*(binary?strong?.2:.1:v.duoEye>0?.2:p.flow==='impulses'?.04:.025)*(g.random()<.5?-1:1);b.gyro=passiveCurve(b,p.aim,bend,strong||b.hadAirtime?70:0);}
  b.color=binary?PINK:p.flow==='impulses'?CYAN:color(p);b.binary=binary;if(strong){b.z=Math.max(8,b.z);b.vz=Math.max(190,b.vz);b.hadAirtime=true;}if(extreme){b.unstoppableAir=true;b.duoAbsolute=true;}}
 }
+// Resolve a successful counter before any possession or steal credit changes.
+export function counterTryMe(g, carrier) {
+ if (!(carrier.ability?.duoTry?.left > 0) || !own(g, carrier)) return false;
+ carrier.ability.duoTry = null;
+ g.state.duoTimeStop = {owner: carrier.id, left: 4};
+ g.effect('counter', carrier.x, carrier.y, PURPLE, .8);
+ g.notify('TRY ME · BALL RETAINED');
+ return true;
+}
+
 export function tickDuo(g,p,dt){const v=A(p),b=g.state.ball;if(p.character==='chameleon'&&!v.duoDefensive)p.abilitySpeedBoost=Math.max(p.abilitySpeedBoost||0,.15);
  const gravityWas=v.duoGravity>0;for(const key of ['duoCurve','duoEye','duoSwipe','duoGravity'])v[key]=Math.max(0,(v[key]||0)-dt);
  if(v.duoFollow){v.duoFollow.left-=dt;if(v.duoFollow.left<=0)v.duoFollow=null;}
  if(v.duoSelecting){v.duoSelecting.left-=dt;if(v.duoSelecting.left<=0){v.duoSelecting=null;cd(p,0,10);}else if(p.isBot){const target=g.state.players.find(q=>q.id!==p.id&&!['none','chameleon'].includes(q.character));if(target){p.aim={x:target.x,y:target.y};selectDuoCopy(g,p);}}}
  if(v.duoConnection)v.duoConnection.left=Math.max(0,v.duoConnection.left-dt);
- if(v.duoTry){v.duoTry.left-=dt;if(!own(g,p)){g.state.duoTimeStop={owner:p.id,left:4};v.duoTry=null;}else if(v.duoTry.left<=0){v.duoTry=null;p.stun=Math.max(p.stun,2);}}
+ if(v.duoTry){
+  v.duoTry.left-=dt;
+  if(!own(g,p))v.duoTry=null;
+  else if(v.duoTry.left<=0){v.duoTry=null;p.stun=Math.max(p.stun,2);}
+ }
  if(v.duoPower>0){v.duoPower=Math.max(0,v.duoPower-dt);if(own(g,p)){g.state.duoTimeStop={owner:p.id,left:3};v.duoPower=0;}else if(p.stun>0){p.x=p.team?85:1115;v.duoPower=0;}}
  if(p.character==='impulsive'&&gravityWas){p.recovery=Math.max(p.recovery,v.duoGravity);const q=foes(g,p).find(q=>own(g,q)&&dist(p,q)<42);if(q){q.invincible=q.dribble=0;if(g.setOwner(p)!==false){q.stun=Math.max(q.stun,2);q.pose='bicycle';p.recovery=0;v.duoGravity=0;}}else if(v.duoGravity<=dt){v.duoGravity=0;p.recovery=0;p.stun=Math.max(p.stun,3);}}
  if(v.duoSwipe>0){for(const q of foes(g,p))if(dist(p,q)<65&&!v.duoSwiped.includes(q.id)){v.duoSwiped.push(q.id);const carries=own(g,q),charging=!!q.charging||!!q.shotWindup; q.stun=Math.max(q.stun,carries?charging?2:1:.5);if(carries){const angle=q.angle;Object.assign(b,{owner:null,x:q.x,y:q.y,z:0,vz:0,vx:Math.cos(angle)*693,vy:Math.sin(angle)*693,power:10,finish:null,cannotScore:true,pass:null,lastTouch:q.id,lastKickTeam:q.team,lastKickAgo:0,pickupDelay:.2});q.charging=false;q.shotWindup=null;}g.effect('counter',q.x,q.y,PINK,.7);}}

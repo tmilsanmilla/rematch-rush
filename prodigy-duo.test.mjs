@@ -18,7 +18,21 @@ for(const team of[0,1]){
 }
 test('time stop freezes opponents, keeper, ball velocity and shared tasks; only Chameleon moves',()=>{const{g,p,enemy,b}=fixture('chameleon');ball(g,p);g.state.duoTimeStop={owner:p.id,left:1};g.inputs[p.id].keys={d:true};g.inputs[enemy.id].keys={a:true};let ran=false;g.schedule(.1,()=>ran=true);const x=p.x,ex=enemy.x,keeper=JSON.stringify(g.state.keepers);advance(g,.5);assert.ok(p.x>x);assert.equal(enemy.x,ex);assert.equal(JSON.stringify(g.state.keepers),keeper);assert.equal(ran,false);advance(g,.7);assert.equal(ran,true);});
 test('overtime duel uses five shared rounds, wrong keys award other side, scores stay private',()=>{const{g,p,enemy}=fixture('prodigy');enemy.character='impulsive';g.beginOvertime();assert.equal(g.state.phase,'cutscene');advance(g,4.3);assert.equal(g.state.phase,'duel');assert.equal('scores' in g.state.duoDuel,false);for(let i=0;i<5;i++){const key=g.state.duoDuel.key;duoDuelInput(g,p,key);}assert.equal(g.state.phase,'cutscene');assert.match(g.state.cutscene.lines[0],/half-baked/);assert.equal('duelScores' in g.exportState(),false);});
-test('all spins are unlimited/free without deleting existing money XP unlocks or DLSI points',()=>{let p=normaliseProgress({money:67.25,xp:884,characters:{manmarker:{points:500}},unlocked:['none','ice']});for(const type of ['normal','lucky']){let r=buySpin(p,type,()=> 'prodigy',{free:true});assert.equal(r.cost,0);p=r.progress;r=buyFlowSpin(p,type,()=> 'impulses',{free:true});assert.equal(r.cost,0);p=r.progress;}assert.equal(p.money,67.25);assert.equal(p.xp,884);assert.equal(p.characters.manmarker.points,500);assert.ok(p.unlocked.includes('ice'));assert.ok(p.unlocked.includes('prodigy'));});
+test('free spins respect the Lucky level gate and preserve balances, unlocks and DLSI points',()=>{
+ let p=normaliseProgress({money:67.25,xp:11899,characters:{manmarker:{points:500}},unlocked:['none','ice']});
+ assert.throws(()=>buySpin(p,'lucky',()=> 'prodigy',{free:true}),/level 15/);
+ assert.throws(()=>buyFlowSpin(p,'lucky',()=> 'impulses',{free:true}),/level 15/);
+ p.xp=11900;
+ for(const type of ['normal','lucky']){
+  const style=buySpin(p,type,()=> 'prodigy',{free:true});
+  const flow=buyFlowSpin(style.progress,type,()=> 'impulses',{free:true});
+  assert.equal(style.cost,0);
+  assert.equal(flow.cost,0);
+  p=flow.progress;
+ }
+ assert.deepEqual([p.money,p.xp,p.characters.manmarker.points],[67.25,11900,500]);
+ assert.ok(p.unlocked.includes('ice')&&p.unlocked.includes('prodigy')&&p.flows.includes('impulses'));
+});
 test('career totals only settle completed eligible games once; money/XP paused',()=>{for(const format of['standard-1v1','custom','penalties-1v1']){const r=settleProgress({money:40,xp:200},{matchId:'x',character:'prodigy',format,score:[2,1],stats:{goals:2,assists:1,xp:400},rewardsPaused:true});assert.equal(r.money,0);assert.equal(r.xp,0);assert.equal(r.progress.money,40);assert.equal(r.progress.xp,200);assert.equal(r.progress.career.goals,format==='standard-1v1'?2:0);assert.equal(settleProgress(r.progress,{matchId:'x',stats:{goals:2}}).progress.career.goals,r.progress.career.goals);}});
 test('18 cosmetics use exact normal odds, duplicate preservation and typed equip validation',()=>{assert.equal(COSMETICS.length,18);for(const kind of['goalCard','goalEffect','mvp']){const first=openCosmeticPack({},kind,()=>0),last=openCosmeticPack({},kind,()=>.9999);assert.equal(first.item.rarity,'common');assert.equal(last.item.rarity,'master');assert.equal(openCosmeticPack(first.cosmetics,kind,()=>0).duplicate,true);assert.equal(equipCosmetic(first.cosmetics,kind,first.item.id)[kind],first.item.id);assert.throws(()=>equipCosmetic(first.cosmetics,'mvp',first.item.id=== 'mvp-0'?'goalCard-0':first.item.id));}});
 test('MVP uses human goals×3+assists×2; My Puppet falls back only without a human teammate',()=>{const{g,p,enemy}=fixture('prodigy');p.stats.goals=2;enemy.stats.assists=4;assert.equal(mvpPlayer(g.state.players).id,enemy.id);enemy.isBot=true;p.cosmetics.mvp='mvp-5';assert.equal(prepareMvp(g.state).id,'mvp-5');g.state.players=g.state.players.slice(0,2);assert.equal(prepareMvp(g.state).id,'mvp-0');});
@@ -30,3 +44,41 @@ test('MVP phase delays results exactly once and cannot select a bot with a highe
 test('new cutscene projections and cosmetic rendering do not mutate the authoritative match',()=>{const{g,p}=fixture('prodigy');ball(g,p);for(const kind of['prodigy-half-baked','prodigy-nutmeg','prodigy-fall','impulsive-awakening']){g.cutscene(3,['REHEARSAL'],'#ff579c',()=>{},{kind,actorId:p.id});const before=JSON.stringify(g.state);for(const t of[0,.2,.4,.6,.8,1]){const view=g.cutsceneView(t);assert.ok(view.players.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)));}assert.equal(JSON.stringify(g.state),before);}});
 test('Calculating and Cold replaces Prodigy dribble passives instead of double-counting them',()=>{for(const awakened of[false,true]){const{g,p}=fixture('prodigy');ball(g,p);p.awakened=awakened;p.awakeningLeft=awakened?80:0;p.flow='calculating-cold';p.flowMeter=100;activateFlow(g,p);const free=awakened?3:2;for(let i=0;i<=free;i++){g.action(p);assert.equal(p.dribbleCd===0,i<free);advance(g,.8);}}});
 test('actual new awakening and move scenes contain complete renderer data at every animation phase',async()=>{const{drawAwakeningScene}=await import('./awakening-scenes.js');for(const id of ['chameleon','impulsive','prodigy']){const{g,p}=fixture(id);ball(g,p);p.awakeningCharge=100;assert.equal(activateAwakening(g,p),true);const fx=g.state.cutscene.choreography.presentation;assert.equal(fx.beats.length,3);assert.ok(Number.isSafeInteger(fx.seed));for(const t of[0,.2,.5,.8,1]){const calls=[],c=new Proxy({}, {get:(o,k)=>o[k]||((...args)=>calls.push([k,...args]))});assert.doesNotThrow(()=>drawAwakeningScene(g,c,fx,t,{actor:g.cutsceneView(t).players[0]}));assert.ok(calls.length>0);}}});
+
+test('Try Me cancels the transfer before steal credit and lets Chameleon shoot through Time Stop',()=>{
+ for(const team of [0,1]){
+  for(const steal of [(g,enemy,p)=>g.steal(enemy,p),(g,enemy)=>g.setOwner(enemy)]){
+   const {g,p,enemy,b}=fixture('chameleon',{team});
+   ball(g,p);
+   assert.equal(activateSkill(g,p,1),true);
+   assert.equal(activateSkill(g,p,2),true);
+   assert.equal(g.kick(p,65),false);
+   const version=p.possessionVersion;
+   assert.equal(steal(g,enemy,p),false);
+   assert.equal(b.owner,p.id);
+   assert.equal(p.possessionVersion,version);
+   assert.equal(enemy.stats.steals,0);
+   assert.equal(p.stun,0);
+   assert.deepEqual(g.state.duoTimeStop,{owner:p.id,left:4});
+   advance(g,1);
+   assert.equal(b.owner,p.id);
+   assert.equal(g.kick(p,65),true);
+   const at=b.x;
+   advance(g,.25);
+   assert.equal(b.x,at);
+  }
+ }
+});
+
+test('Try Me expires and ordinary steals work afterwards',()=>{
+ const {g,p,enemy,b}=fixture('chameleon');
+ ball(g,p);
+ activateSkill(g,p,1);
+ activateSkill(g,p,2);
+ advance(g,5.05);
+ assert.equal(p.ability.duoTry,null);
+ assert.equal(g.state.duoTimeStop,null);
+ assert.ok(p.stun>0);
+ assert.equal(g.steal(enemy,p),true);
+ assert.equal(b.owner,enemy.id);
+});

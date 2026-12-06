@@ -4,10 +4,40 @@ const advance=(g,n)=>{for(let t=0;t<n-1e-9;t+=.005)g.update(Math.min(.005,n-t));
 function fixture(character='none',flow='none'){const g=new Game(null,{mode:'online',gameFormat:'standard-2v2',character,flow,random:()=>.5}),p=g.localPlayer();g.state.kickoff=null;g.state.ball.owner=null;Object.assign(p,{x:350,y:300});g.inputs[0].aim=p.aim={x:1130,y:350};g.state.players.forEach(q=>{if(q.id!==0){q.x=q.team?800:500;q.y=q.id===1?350:550;}});return{g,p,b:g.state.ball,enemy:g.state.players[1],mate:g.state.players[2]};}
 const use=(g,p,meter=100)=>{p.flowMeter=meter;assert.equal(activateFlow(g,p),true);};
 test('XP levels increase by200,300,400 and lucky spins are level15 only',()=>{assert.deepEqual(levelProgress(0),{level:1,xp:0,earned:0,required:200,next:200});assert.equal(levelProgress(199).level,1);assert.equal(levelProgress(200).level,2);assert.equal(levelProgress(500).level,3);assert.equal(levelProgress(900).level,4);assert.equal(levelProgress(11899).level,14);assert.equal(levelProgress(11900).level,15);for(const fn of[()=>buySpin({money:500,xp:11899},'lucky',()=> 'raven'),()=>buyFlowSpin({money:500,xp:11899},'lucky',()=> 'bow-down')])assert.throws(fn,/level 15/);assert.equal(buySpin({money:500,xp:11900},'lucky',()=> 'raven').id,'raven');});
-test('active play gives every player exactly1 XP/s regardless of possession and none during replays or celebrations',()=>{const{g,p,b,mate,enemy}=fixture();for(const owner of[p.id,mate.id,'k0','k1',null,enemy.id]){b.owner=owner;for(const q of g.state.players)q.stats.xp=0;for(let i=0;i<60;i++)tickExperience(g,1/60);for(const q of g.state.players)assert.ok(Math.abs(q.stats.xp-1)<1e-8);}for(const phase of['cutscene','celebrate','replay','ended']){g.state.phase=phase;const before=p.stats.xp;tickExperience(g,1);assert.equal(p.stats.xp,before);}g.state.phase='cutscene';g.state.phaseTime=2;g.state.cutscene={duration:2,lines:[]};const before=p.stats.xp;g.update(.2);assert.equal(p.stats.xp,before);});
+test('possession XP follows the ball owner and pauses outside active play',()=>{
+ const {g,p,b,mate,enemy}=fixture();
+ for(const [owner,blue,red] of [[p.id,2,0],[mate.id,2,0],['k0',1,1],['k1',1,1],[null,1,1],[enemy.id,0,2]]){
+  b.owner=owner;
+  for(const q of g.state.players)q.stats.xp=0;
+  for(let i=0;i<60;i++)tickExperience(g,1/60);
+  for(const q of g.state.players)assert.ok(Math.abs(q.stats.xp-(q.team===0?blue:red))<1e-8);
+ }
+ for(const phase of ['cutscene','celebrate','replay','ended']){
+  g.state.phase=phase;
+  const before=p.stats.xp;
+  tickExperience(g,1);
+  assert.equal(p.stats.xp,before);
+ }
+});
 test('goals give100 XP only to the scorer and assists50 only to the recorded teammate, once',()=>{const{g,p,mate,enemy,b}=fixture();b.lastTouch=p.id;p.lastReceivedFromId=mate.id;g.goal(p.team);assert.equal(p.stats.goals,1);assert.equal(p.stats.xp,100);assert.equal(mate.stats.assists,1);assert.equal(mate.stats.xp,50);assert.equal(enemy.stats.xp||0,0);g.goal(p.team);assert.equal(p.stats.xp,100);assert.equal(mate.stats.xp,50);advance(g,.5);assert.equal(p.stats.xp,100);});
 test('a self pass or opponent source never earns assist XP',()=>{for(const source of['self','opponent']){const{g,p,mate,enemy,b}=fixture();b.lastTouch=p.id;p.lastReceivedFromId=source==='self'?p.id:enemy.id;g.goal(p.team);assert.equal(p.stats.xp,100);assert.equal(p.stats.assists,0);assert.equal(mate.stats.xp||0,0);assert.equal(enemy.stats.xp||0,0);}});
-test('penalty goals give100 XP once; penalty setup/results do not accumulate active-time XP',()=>{const g=new Game(null,{mode:'online',gameFormat:'penalties-1v1'}),p=g.localPlayer(),rival=g.state.players.find(q=>q.team!==p.team);tickExperience(g,1);assert.equal(p.stats.xp||0,0);g.state.penalty.phase='ready';tickExperience(g,1);assert.equal(p.stats.xp,1);assert.equal(rival.stats.xp,1);g.state.penalty.phase='shot';g.goal(p.team);assert.equal(p.stats.xp,101);g.goal(p.team);tickExperience(g,10);assert.equal(p.stats.xp,101);assert.equal(rival.stats.xp,1);});
+test('penalty goals give 100 XP once and setup/results give no time XP',()=>{
+ const g=new Game(null,{mode:'online',gameFormat:'penalties-1v1'});
+ const p=g.localPlayer(),rival=g.state.players.find(q=>q.team!==p.team);
+ tickExperience(g,1);
+ assert.equal(p.stats.xp||0,0);
+ g.state.penalty.phase='ready';
+ tickExperience(g,1);
+ assert.equal(p.stats.xp,2);
+ assert.equal(rival.stats.xp||0,0);
+ g.state.penalty.phase='shot';
+ g.goal(p.team);
+ assert.equal(p.stats.xp,102);
+ g.goal(p.team);
+ tickExperience(g,10);
+ assert.equal(p.stats.xp,102);
+ assert.equal(rival.stats.xp||0,0);
+});
 test('fractional active time combines with goal and assist bonuses without losing XP or silently capping valid high-scoring games',()=>{const{g,p,mate,b}=fixture();tickExperience(g,.4);tickExperience(g,.6);b.lastTouch=p.id;p.lastReceivedFromId=mate.id;g.goal(p.team);const a=settleProgress({xp:12},{matchId:'xp-goal',character:'ice',score:[1,0],stats:p.stats});assert.equal(a.xp,101);assert.equal(a.progress.xp,113);assert.equal(settleProgress({}, {matchId:'xp-assist',character:'ice',stats:mate.stats}).xp,51);assert.equal(settleProgress({}, {matchId:'xp-high-score',character:'ice',stats:{xp:1800+60*100+30*50}}).xp,9300);});
 test('match XP settles once, floors only the final sum and cannot be awarded after abandonment',()=>{const args={matchId:'xp-test',character:'raven',score:[1,0],stats:{xp:199.99999999}};const r=settleProgress({},args);assert.equal(r.xp,200);assert.equal(r.progress.xp,200);assert.equal(levelProgress(r.progress.xp).level,2);assert.equal(settleProgress(r.progress,args).xp,0);assert.equal(settleProgress({}, {...args,abandoned:true}).xp,0);});
 test('Flow prices are exactly25% below styles and quarters persist through ordinary purchases/normalization',()=>{assert.equal(FLOW_SPIN_PRICES.normal,35*.75);assert.equal(FLOW_SPIN_PRICES.lucky,95*.75);let p=normaliseProgress({money:100,xp:11900});let r=buyFlowSpin(p,'normal',()=> 'take-flight');assert.equal(r.progress.money,73.75);r=buySpin(r.progress,'normal',()=> 'raven');assert.equal(r.progress.money,38.75);assert.equal(normaliseProgress(r.progress).money,38.75);assert.equal(equipFlow(r.progress,'take-flight').flow,'take-flight');assert.throws(()=>equipFlow({},'elitist-speed'),/Unlock/);});

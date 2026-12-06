@@ -823,10 +823,12 @@ test('guest replay vote is bound to its assigned identity and waits for host vot
   guest.importState(host.exportState());assert.equal(guest.skipReplay(),false);
 });
 
-test('an own goal credits the scoring team and still requires both replay votes',()=>{
+test('an own goal adds a team point without inventing a personal goal or assist',()=>{
   const game=match();game.state.ball.lastTouch=0;game.goal(1);
-  assert.equal(game.state.scorerTeam,1);assert.equal(game.state.scorer,1);
-  assert.deepEqual(game.state.players.map(p=>p.stats.goals),[0,1]);
+  assert.deepEqual(game.state.score,[0,1]);
+  assert.equal(game.state.scorerTeam,1);assert.equal(game.state.scorer,null);
+  assert.equal(game.state.ownGoal,true);
+  assert.ok(game.state.players.every(p=>!p.stats.goals&&!p.stats.assists&&!p.stats.xp));
   assert.equal(game.skipReplay(0),true);assert.equal(game.state.phase,'celebrate');assert.equal(game.skipReplay(1),true);
 });
 

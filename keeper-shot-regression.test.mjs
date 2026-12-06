@@ -106,3 +106,38 @@ test('the replay includes the three-second lead-in and final shot at real speed'
  assert.ok(game.state.replayDuration<=12.5);assert.ok(game.state.replayDuration>=6);
  const guest=new Game(null,{mode:'guest'});guest.importState(game.exportState());assert.deepEqual(guest.goalReplay,game.goalReplay);assert.equal(guest.state.replayDuration,game.state.replayDuration);
 });
+
+test('ground and curved shots score only when they cross outward through the mouth on either end',()=>{
+ for(const team of [0,1])for(const curved of [false,true]){
+  const goalX=team===0?1130:70, direction=team===0?1:-1;
+  for(const [label,start,y,target,expected] of [
+   ['outward on target',-5,350,20,true],
+   ['entering from behind',4,350,-20,false],
+   ['crossing outside the post',-.1,265,20,false],
+  ]){
+   const {game,player}=match(team);
+   game.state.keepers.forEach(k=>{k.y=90;});
+   const ball=game.state.ball;
+   const x=goalX+direction*start, endX=goalX+direction*target, endY=y+3;
+   Object.assign(ball,{owner:null,x,y,z:0,vx:(endX-x)*35,vy:105,lastTouch:player.id,lastKickTeam:team});
+   if(curved)ball.gyro={origin:{x,y},target:{x:endX,y:endY},left:1/35,duration:1/35,bend:0,height:0};
+   game.updateBall(.033);
+   assert.equal(game.state.score[team],Number(expected),`${label} · team ${team} · curve ${curved}`);
+   assert.equal(game.state.score[1-team],0);
+   assert.equal(player.stats.goals,Number(expected));
+  }
+ }
+});
+
+test('a kick at the goal line still crosses into the intended net',()=>{
+ for(const team of [0,1]){
+  const {game,player}=match(team);
+  player.x=team===0?1116:84;player.y=350;
+  game.state.keepers.forEach(k=>{k.y=90;});
+  giveBall(game,player);
+  assert.equal(game.kick(player,85,{angle:team===0?0:Math.PI}),true);
+  game.updateBall(.016);
+  assert.equal(game.state.score[team],1);
+  assert.equal(game.state.score[1-team],0);
+ }
+});

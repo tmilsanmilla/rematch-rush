@@ -16,3 +16,22 @@ test('published possession-XP recordings retain their exact original simulation,
  g.state.ball.owner=1;tickExperience(g,1);assert.equal(g.localPlayer().stats.xp,2);
  const {PUBLIC_ASSETS}=await import('./build.mjs');assert.ok(PUBLIC_ASSETS.every(p=>!p.includes('legacy')));
 });
+
+test('November keeper receipts retain their original XP and pinned simulation after possession XP returns',async()=>{
+ const root=new URL('./server/legacy-keeper-20261121/',import.meta.url);
+ const manifest=JSON.parse(await readFile(new URL('manifest.json',root)));
+ const {Game}=await import('./server/legacy-keeper-20261121/game.js');
+ const seed='da'.repeat(16),format='standard-1v1';
+ const g=new Game(null,{mode:'online',gameFormat:format,seed,recordAudit:true});
+ const players=g.state.players.map(({id,team,character,name,isBot,dlsi,flow})=>({id,team,character,name,isBot,dlsi,flow}));
+ for(let i=0;i<180;i++){
+  g.setInput(0,{keys:{d:true}});
+  g.update(1/30);
+ }
+ const replay=replayMatch({engine:manifest.engine,format,seed,settings:{duration:300},players,localPlayerId:0},g.audit,{wallSeconds:6,outcome:'opponent-left'});
+ assert.ok(Math.abs(replay.stats.xp-6)<1e-8);
+ assert.deepEqual(replay.stats,g.localPlayer().stats);
+ for(const [name,hash] of Object.entries(manifest.files)){
+  assert.equal(createHash('sha256').update(await readFile(new URL(name,root))).digest('hex'),hash);
+ }
+});

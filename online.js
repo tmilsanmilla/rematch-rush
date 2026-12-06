@@ -1,9 +1,9 @@
 import {encodeState,decodeState} from './wire-state.js?v=1';
-import {cosmeticLoadout} from './cosmetics.js?v=1';
-import {FLOW_IDS} from './flow.js?v=3';
+import {cosmeticLoadout} from './cosmetics.js?v=2';
+import {FLOW_IDS} from './flow.js?v=4';
 import { MATCH_RULES, ONLINE_FORMATS, ROOM_ALPHABET, validRoomCode, normalizeRoomConfig, humanSlots, playerSlots, rulesFor } from './match-rules.js?v=2';
 export { normalizeRoomConfig } from './match-rules.js?v=2';
-import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=8';
+import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=9';
 
 /**
  * Host-authoritative one- and two-player teams over PeerJS 1.5.5 / WebRTC.
@@ -11,7 +11,7 @@ import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=8';
  * https://peerjs.com/client/api/peer and https://peerjs.com/server/cloud
  * Direct connections can fail on restrictive networks without a TURN relay.
  */
-const PROTOCOL = 'rematch-rush-v10';
+const PROTOCOL = 'rematch-rush-v11';
 const PREFIX = `${PROTOCOL}-`;
 const ALPHABET = ROOM_ALPHABET;
 const CREATE_ATTEMPTS = 6;

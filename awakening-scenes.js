@@ -1,12 +1,207 @@
 // Presentation only: deterministic views never change possession or match RNG.
 const TAU=Math.PI*2,clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x)),lerp=(a,b,t)=>a+(b-a)*clamp(t);
 const themes={chameleon:['#bc77ff','geometry'],impulsive:['#58eaff','lightning'],prodigy:['#ff579c','binary'],manmarker:['#ffe45e','radar'],ice:['#8ceaff','frost'],powershooter:['#ff923d','lightning'],ninja:['#75ff98','shadow'],playmaker:['#5eabff','binary'],falcon:['#d3dde7','wings'],streetdribbler:['#c17aff','street'],magician:['#ff84cf','magic'],trapper:['#5eabff','geometry'],serpent:['#75ff98','serpent'],butterflydancer:['#ffe45e','butterfly'],supersonic:['#ff4165','speed'],emperor:['#65a5ff','royal'],malicia:['#ffe45e','halo'],raven:['#ad85ff','crow']};
+const introBeats = {
+ chameleon: ['FRACTURE', 'REFLECT', 'ADAPT'],
+ impulsive: ['HEARTBEAT', 'IMPULSE', 'BREAKOUT'],
+ prodigy: ['SCAN', 'CALCULATE', 'SOLVE'],
+ manmarker: ['SWEEP', 'ACQUIRE', 'LOCK'],
+ ice: ['CHILL', 'CRYSTALLIZE', 'SHATTER'],
+ powershooter: ['DRAW IN', 'CHARGE', 'DISCHARGE'],
+ ninja: ['VANISH', 'CROSS', 'REAPPEAR'],
+ playmaker: ['OBSERVE', 'CONNECT', 'EXECUTE'],
+ falcon: ['DIVE', 'SPREAD', 'SOAR'],
+ streetdribbler: ['STEP IN', 'FAKE', 'BREAK AWAY'],
+ magician: ['MISDIRECT', 'REVEAL', 'ESCAPE'],
+ trapper: ['ABSORB', 'LOCK', 'RELEASE'],
+ serpent: ['COIL', 'WAIT', 'STRIKE'],
+ butterflydancer: ['FOLD', 'UNFURL', 'DANCE'],
+ supersonic: ['IGNITE', 'ACCELERATE', 'BREAK THROUGH'],
+ emperor: ['ASCEND', 'CROWN', 'COMMAND'],
+ malicia: ['SUMMON', 'BAIT', 'DRAW THE FOUL'],
+ raven: ['GATHER', 'FAN OUT', 'TAKE FLIGHT'],
+};
+
+function strokePath(c, points, closed = false) {
+ c.beginPath();
+ c.moveTo(...points[0]);
+ for (const point of points.slice(1)) c.lineTo(...point);
+ if (closed) c.closePath();
+ c.stroke();
+}
+
+function drawSignature(c, character, t, scale) {
+ const pulse = Math.sin(t * Math.PI);
+ const sweep = t * TAU;
+ c.scale(scale, scale);
+ switch (character) {
+  case 'chameleon':
+   for (const side of [-1, 1]) {
+    const edge = side * (33 + t * 68);
+    strokePath(c, [[0, -72], [edge, -44], [side * 18, -13], [edge * .9, 49], [0, 72]]);
+    strokePath(c, [[edge, -44], [side * 126, -73], [side * 108, 6], [side * 18, -13]], true);
+    strokePath(c, [[side * 18, -13], [side * 56, 12], [side * 43, 26]], true);
+   }
+   break;
+  case 'impulsive':
+   for (const y of [-30, 0, 30]) {
+    const peak = 22 + pulse * 39;
+    strokePath(c, [[-152, y], [-56, y], [-31, y - 12], [-12, y + 11], [12, y - peak], [29, y + peak * .6], [49, y], [152, y]]);
+   }
+   break;
+  case 'prodigy':
+   c.font = 'bold 16px monospace';
+   c.textAlign = 'center';
+   for (let row = -2; row <= 2; row++) {
+    const width = 44 + Math.abs(row) * 28 + pulse * 25;
+    c.fillText(row % 2 ? '110010' : '010011', -width, row * 25);
+    c.fillText(row % 2 ? '001101' : '101100', width, row * 25);
+   }
+   strokePath(c, [[-132, -69], [132, -69], [105, 69], [-105, 69]], true);
+   break;
+  case 'manmarker':
+   for (const radius of [35, 65, 99]) {
+    c.beginPath();
+    c.arc(0, 0, radius, sweep - Math.PI * 1.5, sweep);
+    c.stroke();
+   }
+   strokePath(c, [[0, 0], [Math.cos(sweep) * 103, Math.sin(sweep) * 103]]);
+   strokePath(c, [[-120, 0], [-18, 0]]);
+   strokePath(c, [[18, 0], [120, 0]]);
+   break;
+  case 'ice':
+   for (let i = 0; i < 7; i++) {
+    const x = (i - 3) * 31, tip = -23 - pulse * (40 + (i % 3) * 19);
+    strokePath(c, [[x - 13, 48], [x - 17, tip + 28], [x, tip], [x + 17, tip + 18], [x + 11, 48]], true);
+    strokePath(c, [[x, tip], [x + 4, 48]]);
+   }
+   break;
+  case 'powershooter':
+   for (let i = 0; i < 8; i++) {
+    const angle = (i * TAU / 8) + .22, outer = 72 + pulse * 70;
+    c.save();
+    c.rotate(angle);
+    strokePath(c, [[20, 2], [44, -9], [38, 11], [67, -4], [outer, 6]]);
+    c.restore();
+   }
+   break;
+  case 'ninja':
+   for (const side of [-1, 1]) {
+    c.beginPath();
+    c.moveTo(side * 140, -46);
+    c.quadraticCurveTo(side * 30, 47 - pulse * 85, side * 12, 58);
+    c.quadraticCurveTo(side * 58, -50, side * 140, -46);
+    c.stroke();
+    c.fillRect(side * (34 + t * 78), -25, 18, 3);
+   }
+   break;
+  case 'playmaker':
+   for (const side of [-1, 1]) {
+    strokePath(c, [[0, 0], [side * 40, -12], [side * 73, -55], [side * 126, -55 - t * 8]]);
+    strokePath(c, [[side * 40, -12], [side * 79, 28], [side * 145, 28]]);
+    for (const [x, y] of [[40, -12], [73, -55], [79, 28], [145, 28]]) {
+     c.strokeRect(side * x - 7, y - 7, 14, 14);
+    }
+   }
+   break;
+  case 'falcon':
+   for (const side of [-1, 1]) {
+    const span = side * (78 + pulse * 74);
+    strokePath(c, [[0, 12], [span * .51, -58], [span, -67], [span * .78, -24], [span * .51, 8], [span * .24, 16]], true);
+    for (let i = 1; i <= 5; i++) strokePath(c, [[span * i / 6, -31], [span * (i + 1) / 6, 0 - i * 8]]);
+   }
+   break;
+  case 'streetdribbler':
+   c.font = '900 29px monospace';
+   for (let i = 0; i < 7; i++) {
+    const x = (i - 3) * 36, y = Math.sin(i * 1.4 + sweep) * 41;
+    c.fillText(i % 2 ? '×' : '○', x, y);
+   }
+   strokePath(c, [[-131, 62], [-76, 35], [-35, 62], [20, 30], [62, 52], [134, 22]]);
+   break;
+  case 'magician':
+   for (const i of [-1, 0, 1]) {
+    c.save();
+    c.translate(i * (38 + pulse * 19), -24 + Math.abs(i) * 12);
+    c.rotate(i * .35 + .2 * pulse);
+    c.strokeRect(-15, -24, 30, 48);
+    strokePath(c, [[0, -8], [8, 0], [0, 8], [-8, 0]], true);
+    c.restore();
+   }
+   c.beginPath();
+   c.ellipse(0, 31, 75 + pulse * 42, 21, 0, sweep, sweep + Math.PI * 1.7);
+   c.stroke();
+   break;
+  case 'trapper':
+   for (const side of [-1, 1]) {
+    const edge = side * (100 - pulse * 61);
+    strokePath(c, [[edge + side * 34, -60], [edge, -60], [edge, 59], [edge + side * 34, 59]]);
+    strokePath(c, [[edge + side * 56, -26], [edge + side * 16, 0], [edge + side * 56, 26]]);
+   }
+   c.strokeRect(-15, -15, 30, 30);
+   break;
+  case 'serpent':
+   c.beginPath();
+   c.moveTo(-141, 40);
+   c.bezierCurveTo(-92, -108 * pulse, -82, 110, -31, 26);
+   c.bezierCurveTo(9, -69, 31, 61, 65, 17);
+   c.quadraticCurveTo(99, -62, 134, -33);
+   c.stroke();
+   strokePath(c, [[121, -44], [139, -33], [126, -18]], true);
+   break;
+  case 'butterflydancer':
+   for (const side of [-1, 1]) {
+    const span = side * (49 + pulse * 68);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(span * .9, -137, span * 1.45, -57, span * .49, 4);
+    c.bezierCurveTo(span * 1.09, 57, span * .35, 95, 0, 0);
+    c.stroke();
+    c.beginPath();
+    c.ellipse(span * .66, -39, 16, 26, side * .6, 0, TAU);
+    c.stroke();
+   }
+   break;
+  case 'supersonic':
+   for (let i = 0; i < 9; i++) {
+    const x = ((i * 47 + t * 485) % 310) - 155, y = (i - 4) * 14;
+    strokePath(c, [[x - 83 - pulse * 55, y + 22], [x, y], [x + 13, y - 8]]);
+   }
+   break;
+  case 'emperor':
+   c.translate(0, -36 - pulse * 28);
+   strokePath(c, [[-72, 26], [-83, -28], [-42, -8], [0, -59], [42, -8], [83, -28], [72, 26]], true);
+   strokePath(c, [[-68, 8], [68, 8]]);
+   strokePath(c, [[0, -12], [12, 0], [0, 12], [-12, 0]], true);
+   break;
+  case 'malicia':
+   c.beginPath();
+   c.ellipse(0, -38 - pulse * 27, 54 + pulse * 27, 14, 0, 0, TAU);
+   c.stroke();
+   for (const x of [-76, -38, 38, 76]) {
+    const shaft = 56 + pulse * 35;
+    strokePath(c, [[x * .7, -shaft], [x, 50]]);
+    c.fillRect(x - 3, 57, 6, 6);
+   }
+   break;
+  case 'raven':
+   for (const side of [-1, 1]) for (let i = 1; i <= 6; i++) {
+    const x = side * i * (17 + t * 10), y = -i * 10 + Math.sin(sweep + i) * 13;
+    c.beginPath();
+    c.moveTo(side * 17, 20);
+    c.quadraticCurveTo(x * .46, y - 31, x, y);
+    c.quadraticCurveTo(x * .92, y + 20, x * .49, y + 23);
+    c.stroke();
+   }
+   break;
+ }
+}
 function seedOf(s){let n=2166136261;for(const c of s)n=Math.imul(n^c.charCodeAt(0),16777619);return n>>>0;}
 export function awakeningScene(p,{title='Awakening',slot=-1,kind='',intro=false}={}){
  const id=`${p.character}:${p.dlsi?.awakening?'dlsi':'base'}:${slot}:${title}`,seed=seedOf(id),[color,theme]=themes[p.character]||['#ffe45e','street'];
  const word=(title+' '+kind).toLowerCase();
  const pose=intro?'rise':/bicycle|fallr|sword/.test(word)?'bicycle':/joker shot|instant pay-off|rabona/.test(word)?'rabona':/trivela|curve|curva|magnus/.test(word)?'curve':/knuckle/.test(word)?'knuckle':/roulette|roleta|nutmeg|ginga/.test(word)?'roulette':/scorpion/.test(word)?'scorpion':/header|head-away/.test(word)?'header':/heel/.test(word)?'backheel':/volley|direct/.test(word)?'volley':/pass|assist|chemical/.test(word)?'pass':/dribbl|ginga|dance|swerve|finta|fadeaway/.test(word)?'feint':/trap|kill|takedown|catch|intercept/.test(word)?'trap':/mark|patrol|clear|goalkeep/.test(word)?'block':/slow|speed|velocity|dash|burst|panther/.test(word)?'sprint':/disappear|blindspot|wildcard/.test(word)?'shadow':'strike';
- const beats=intro?['AWAKEN','FOCUS','UNLEASH']:pose==='roulette'?['INVITE','SPIN','BREAK FREE']:pose==='curve'?['WIND UP','BEND','TOP CORNER']:pose==='knuckle'?['PLANT','STRIKE','NO ROTATION']:pose==='rabona'?['CROSS','DISGUISE','RELEASE']:pose==='feint'?['BAIT','BREAK','ESCAPE']:pose==='block'?['READ','LOCK','INTERCEPT']:pose==='pass'?['VISION','CONNECT','DELIVER']:pose==='sprint'?['IGNITE','ACCELERATE','BREAK THROUGH']:pose==='trap'?['READ','CONTROL','TURN']:['FOCUS','CREATE','FINISH'];
+ const beats=intro?(introBeats[p.character]||['AWAKEN','FOCUS','UNLEASH']):pose==='roulette'?['INVITE','SPIN','BREAK FREE']:pose==='curve'?['WIND UP','BEND','TOP CORNER']:pose==='knuckle'?['PLANT','STRIKE','NO ROTATION']:pose==='rabona'?['CROSS','DISGUISE','RELEASE']:pose==='feint'?['BAIT','BREAK','ESCAPE']:pose==='block'?['READ','LOCK','INTERCEPT']:pose==='pass'?['VISION','CONNECT','DELIVER']:pose==='sprint'?['IGNITE','ACCELERATE','BREAK THROUGH']:pose==='trap'?['READ','CONTROL','TURN']:['FOCUS','CREATE','FINISH'];
  return Object.freeze({id,title:String(title).slice(0,90),character:p.character,color,theme,pose,seed,beats,intro});
 }
 export function applyAwakeningView(view,spec,t,origins){
@@ -63,29 +258,12 @@ export function drawAwakeningScene(g,c,fx,t,{actor=null,live=false}={}){
  if(!fx)return;const wave=Math.sin(clamp(t)*Math.PI),x=actor?.x??600,y=actor?.y??300;
  c.save();c.strokeStyle=fx.color;c.fillStyle=fx.color;c.globalAlpha=live?.5:.7;c.lineWidth=live?2:3;
  if(!live){c.fillStyle='#08101a';c.globalAlpha=.2;c.fillRect(0,70,1200,470);c.globalAlpha=.65;c.fillStyle=fx.color;}
- const n=live?7:12,r=(live?35:65)+wave*(live?15:65),turn=t*TAU*((fx.seed%3)+1),offset=(fx.seed%360)*Math.PI/180;
- for(let i=0;i<n;i++){
-  const a=i/n*TAU+offset,cx=x+Math.cos(a+turn*.15)*r,cy=y+Math.sin(a+turn*.15)*r*.65;
-  c.beginPath();
-  if(['crow','wings','butterfly'].includes(fx.theme)){c.moveTo(cx-10,cy+8);c.quadraticCurveTo(cx+3,cy-22,cx+18,cy-6);c.lineTo(cx,cy+5);}
-  else if(fx.theme==='binary'){c.font='bold 13px monospace';c.fillText(i%2?'0101':'1010',cx,cy);continue;}
-  else if(fx.theme==='frost'){c.moveTo(cx-6,cy);c.lineTo(cx+6,cy);c.moveTo(cx,cy-7);c.lineTo(cx,cy+7);c.moveTo(cx-5,cy-5);c.lineTo(cx+5,cy+5);}
-  else if(['lightning','speed'].includes(fx.theme)){c.moveTo(cx,cy+16);c.lineTo(cx+7,cy);c.lineTo(cx-5,cy-2);c.lineTo(cx+3,cy-19);}
-  else if(fx.theme==='royal'){c.moveTo(cx-10,cy+6);c.lineTo(cx-12,cy-10);c.lineTo(cx-3,cy-3);c.lineTo(cx,cy-16);c.lineTo(cx+5,cy-3);c.lineTo(cx+12,cy-10);c.lineTo(cx+10,cy+6);c.closePath();}
-  else if(fx.theme==='geometry'){c.moveTo(cx-9,cy+8);c.lineTo(cx,cy-10);c.lineTo(cx+9,cy+8);c.closePath();}
-  else if(fx.theme==='serpent'){c.moveTo(cx-15,cy+8);c.bezierCurveTo(cx-5,cy-22,cx+9,cy+22,cx+16,cy-8);}
-  else if(fx.theme==='radar'){c.arc(x,y,r*(i+1)/n,turn,turn+Math.PI*.7);}
-  else if(fx.theme==='shadow'){c.moveTo(cx-14,cy+14);c.lineTo(cx+14,cy-14);c.moveTo(cx-8,cy-10);c.lineTo(cx+8,cy+10);}
-  else if(fx.theme==='halo'){c.ellipse(cx,cy,13,4,a,0,TAU);}
-  else{c.moveTo(cx-7,cy-7);c.lineTo(cx+7,cy+7);c.moveTo(cx+7,cy-7);c.lineTo(cx-7,cy+7);c.arc(cx+18,cy,5,0,TAU);}
-  c.stroke();
- }
+ c.save();
+ c.translate(x,y);
+ c.globalAlpha=live?.65*(1-t):.35+.6*wave;
+ drawSignature(c,fx.character,t,live?.42:fx.intro?1.3:1);
+ c.restore();
  if(!live){
-  // A staged ground trace and release burst make the follow-through visible
-  // without allocating particles or touching simulation/RNG.
-  c.save();c.translate(x,y);c.rotate(offset+t*.3);c.globalAlpha=.35*wave;c.lineWidth=3;
-  for(let i=0;i<3;i++){c.beginPath();c.ellipse(0,0,45+i*28+wave*45,18+i*12,0,t*TAU,t*TAU+Math.PI*1.5);c.stroke();}
-  if(t>.6){c.globalAlpha=(1-t)*.8;for(let i=0;i<8;i++){const a=i*TAU/8;c.beginPath();c.moveTo(Math.cos(a)*35,Math.sin(a)*22);c.lineTo(Math.cos(a)*(60+120*(t-.6)),Math.sin(a)*(40+75*(t-.6)));c.stroke();}}c.restore();
   c.globalAlpha=.8;c.textAlign='center';c.font='italic 900 34px Arial';c.fillStyle=fx.color;c.fillText(fx.title.toUpperCase(),600,120);
   c.font='bold 12px monospace';for(let i=0;i<3;i++){c.globalAlpha=t>=i/3?1:.25;c.fillText(fx.beats[i],460+i*140,490);c.fillRect(407+i*140,501,clamp(t*3-i)*106,3);}
  }c.restore();

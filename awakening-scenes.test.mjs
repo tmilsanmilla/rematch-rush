@@ -36,3 +36,18 @@ test('additional shot/dribble animations keep recognisable motion and never move
  const signatures=new Set();
  for(const [character,title,pose] of examples){const g=new Game(null,{mode:'online',gameFormat:'standard-1v1',character}),p=g.localPlayer();g.state.ball.owner=p.id;const fx=awakeningScene(p,{title,slot:0});assert.equal(fx.pose,pose);g.cutscene(2,[title],fx.color,()=>{},{kind:'awakening-pose',actorId:p.id,presentation:fx});const before=JSON.stringify(g.state);const frames=[.15,.45,.75,.95].map(t=>g.cutsceneView(t));assert.equal(JSON.stringify(g.state),before);signatures.add(JSON.stringify(frames.map(v=>[v.players[0].poseRotation,v.players[0].x,v.players[0].y,v.ball.x,v.ball.y,v.ball.z])));for(const v of frames){assert.ok(v.players.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)));assert.ok(Number.isFinite(v.ball.z));}}assert.equal(signatures.size,4);assert.equal(awakeningScene({character:'streetdribbler'},{title:'Roleta magnífica'}).pose,'roulette');assert.equal(awakeningScene({character:'streetdribbler'},{title:'Curva de horas extras'}).pose,'curve');
 });
+
+test('each awakening has its own drawn silhouette independent of title or color',()=>{
+ const shapes=new Set();
+ for(const {id} of ROSTER.filter(r=>r.awakening)){
+  const fx=awakeningScene({character:id},{title:'Awakening',intro:true});
+  const {calls,c}=ctx();
+  drawAwakeningScene(null,c,fx,.55,{actor:{x:600,y:350}});
+  const lines=calls.filter(([name])=>!['fillText','fillRect'].includes(name));
+  assert.ok(lines.length>8,id);
+  const shape=JSON.stringify(lines);
+  assert.ok(!shapes.has(shape),`${id} reused another character’s effect`);
+  shapes.add(shape);
+ }
+ assert.equal(shapes.size,ROSTER.filter(r=>r.awakening).length);
+});
