@@ -3,7 +3,7 @@ import {FLOW_ROSTER,flowOf,remainingMoveSeconds} from './flow.js?v=4';
 import {createGameAccount} from './game-account.js?v=7';
 import {accountSettings,AVATAR_COLORS,AVATAR_FONTS,normaliseProgress,levelProgress,buyFlowSpin,equipFlow,chooseFlow,FLOW_SPIN_PRICES,settleProgress,buySpin,toggleVariant,selectedVariants,variantUnlocks,moveQuests,QUESTS,SPIN_PRICES} from './progression.js?v=8';
 import { MATCH_RULES, ONLINE_FORMATS, rulesFor } from './match-rules.js?v=2';
-import { Game, ACTION_COOLDOWNS } from './game.js?v=31';
+import { Game, ACTION_COOLDOWNS } from './game.js?v=32';
 import { ROSTER, getSkills } from './characters.js?v=15';
 import { OnlineSession } from './online.js?v=21';
 
@@ -72,22 +72,53 @@ let toastTimer = null;
 let lastState = null;
 let audioContext = null;
 let shotPointer = null;
-const characterOf = id => ROSTER.find(character => character.id === (typeof id === 'object' ? id?.id : id)) || ROSTER[0];
+let privatePractice=null,practiceOwner=null,practiceEquipped=false,potionPanel=null;
+const characterOf = value => {
+  const id=typeof value==='object'?value?.id:value;
+  return (privatePractice?.id===id&&privatePractice?.definition)||ROSTER.find(character=>character.id===id)||ROSTER[0];
+};
+const hasStyle=id=>!!(privatePractice&&privatePractice.id===id)||profile.unlocked.includes(id);
+const equippedStyle=()=>practiceEquipped&&privatePractice?privatePractice.id:profile.equipped;
+const skillsFor=(p,awake,own)=>privatePractice&&privatePractice.id===p.character?privatePractice.skills(p,awake,own):getSkills(p,awake,own);
+
+function receivePrivatePractice(account,available){
+ const owner=available&&account?.privatePractice===true?account.accountId:null;
+ if(practiceOwner===owner)return;
+ if(privatePractice?.id===selected){selected=profile.equipped;}
+ if(privatePractice&&game?.practiceKit&&currentScreen==='game'&&(!account||account.accountId!==practiceOwner)){
+  game.stop();
+  game=null;
+  if(potionPanel)potionPanel.hidden=true;
+  showScreen('home');
+ }
+ privatePractice=null;
+ practiceEquipped=false;
+ practiceOwner=owner;
+ if(!owner)return;
+ void import('/api/game/practice-kit').then(({default:kit})=>{
+  if(practiceOwner!==owner||gameAccount.current?.accountId!==owner||gameAccount.current?.privatePractice!==true)return;
+  privatePractice=kit;
+  practiceEquipped=true;
+  selected=kit.id;
+  if(currentScreen==='characters')renderCharacters();
+ }).catch(()=>{if(practiceOwner===owner)practiceOwner=null;});
+}
 const rarityOrder = ['common', 'rare', 'epic', 'legendary', 'world class', 'master'];
 const orderedRoster = [...ROSTER].sort((a, b) => {
   const rank = character => rarityOrder.includes(character.rarity) ? rarityOrder.indexOf(character.rarity) : rarityOrder.length;
   return rank(a) - rank(b);
 });
-const rarityColors = { starter: '#85947c', common: '#83966f', rare: '#5796c0', epic: '#9974bb', legendary: '#c99b3c', 'world class': '#e65e48', master: '#6378d9' };
+const rarityColors = { starter: '#85947c', common: '#83966f', rare: '#5796c0', epic: '#9974bb', legendary: '#c99b3c', 'world class': '#e65e48', master: '#6378d9', admin:'#ff576b' };
 const titles = {chameleon:'EVERY ROLE.',impulsive:'THE IMPULSE.',prodigy:'PERFECTION.', malicia:'THE PRAYER.',raven:'THE HEART.',none: 'THE GAME.', manmarker: 'THE DEFENSE.', ice: 'THE FREEZE.', powershooter: 'THE FINISH.', ninja: 'THE SHADOWS.', playmaker: 'THE VISION.', falcon: 'THE SKY.', streetdribbler: 'THE RHYTHM.', magician: 'THE MAGIC.', supersonic: 'THE SPEED.', trapper: 'THE CONTROL.', serpent: 'THE HUNT.', butterflydancer: 'THE SHOW.', emperor: 'THE THRONE.' };
 const stageWords = {chameleon:'COPY',impulsive:'DESTROY',prodigy:'HALF-BAKED', malicia:'AMEN',raven:'EUPHONY',none: 'ROOKIE', manmarker: 'DEFEND', ice: 'ICE COLD', powershooter: 'POWER', ninja: 'UNSEEN', playmaker: 'VISION', falcon: 'SOAR', streetdribbler: 'GINGA', magician: 'SPELLBOUND', supersonic: 'VELOCITY', trapper: 'TRAP', serpent: 'UNSTOPPABLE', butterflydancer: 'SHOWTIME', emperor: 'BOW BEFORE ME' };
 
 let guestProgress=normaliseProgress(profile),usingAccount=false,roundReceipt=null;
-const gameAccount=createGameAccount({onChange({account,pending,pendingAction,lastReward,lastError}){
+const gameAccount=createGameAccount({onChange({available=true,account,pending,pendingAction,lastReward,lastError}){
  const status=$('#account-save-status'),message=$('#account-save-message');
  if(status&&message){status.hidden=!pending&&!lastReward&&!lastError;status.classList.toggle('error',!!lastError);status.setAttribute('role',lastError?'alert':'status');message.textContent=pending?(pendingAction==='finish'?'Match result waiting to save. ':'Account operation waiting. ')+(account?'Retry the saved operation.':'Sign in on the live game to resume it.')+(lastError?' '+lastError:''):lastError|| (lastReward?`Saved to account: +${lastReward.points} GLOBAL DLSI points. Money and XP are paused.`:'');const retry=$('[data-action="retry-account"]',status);if(retry){retry.hidden=!pending&&!lastError;retry.textContent=pending?'Retry saved operation':'Retry account sync';}}
  if(account){if(!usingAccount)guestProgress={...normaliseProgress(profile),settings:accountSettings({...profile.settings,name:profile.name,sound:profile.sound,reducedMotion:profile.reducedMotion})};usingAccount=true;Object.assign(profile,account.profile);applyPreferences(account.profile.settings);}
  else if(usingAccount){Object.assign(profile,guestProgress);usingAccount=false;applyPreferences(guestProgress.settings);}
+ receivePrivatePractice(account,available);
  const nav=$('#nav-admin');if(nav)nav.hidden=!account?.admin;syncProfile();if(currentScreen==='characters')renderCharacters();
 }});
 function applyPreferences(settings){profile.settings=accountSettings(settings);profile.name=profile.settings.name;profile.sound=profile.settings.sound;profile.reducedMotion=profile.settings.reducedMotion;}
@@ -180,8 +211,9 @@ function renderPitch() {
 }
 
 function renderCharacters() {
-  const character = characterOf(selected), unlocked = profile.unlocked.includes(character.id), equipped = profile.equipped === character.id;
-  $('#roster-unlocked').textContent = `${profile.unlocked.length} OF ${ROSTER.length} UNLOCKED`;
+  const character = characterOf(selected), unlocked = hasStyle(character.id), equipped = equippedStyle() === character.id;
+  const visibleRoster=privatePractice?[...orderedRoster,privatePractice.definition]:orderedRoster;
+  $('#roster-unlocked').textContent = `${profile.unlocked.length+(privatePractice?1:0)} OF ${visibleRoster.length} UNLOCKED`;
   $('#character-short').textContent = titles[character.id] || 'THE GAME.';
   $('#character-tip').textContent = character.tip || character.description;
   $('#stage-word').textContent = stageWords[character.id] || character.name;
@@ -200,7 +232,7 @@ function renderCharacters() {
   $('#spin-button').innerHTML = `Normal spin · FREE ∞ ${icon('arrow')}`;
   for (const type of ['normal', 'lucky']) $(`#${type}-spin-odds`).innerHTML = SPIN_ODDS[type].map(([rarity, chance]) => `<div><i style="--rarity:${rarityColors[rarity]}"></i>${esc(rarity)}<b>${chance}%</b></div>`).join('');
   $('#character-skill-list').innerHTML = renderPlaybook(character)+variantPanel(character);
-  $('#roster-grid').innerHTML = orderedRoster.map(item => `<button class="roster-card ${item.id === selected ? 'selected' : ''} ${profile.unlocked.includes(item.id) ? '' : 'locked'}" data-action="select-character" data-character="${esc(item.id)}" style="--card-color:${rarityColors[item.rarity]}" aria-label="View ${esc(item.name)} moves${profile.unlocked.includes(item.id) ? '' : ', locked'}" aria-haspopup="dialog" aria-pressed="${item.id === selected}"><i class="card-rarity"></i>${profile.equipped === item.id ? '<span class="card-equipped">✓</span>' : profile.unlocked.includes(item.id) ? '' : '<svg class="card-lock" aria-hidden="true"><use href="#icon-lock"/></svg>'}<span class="card-art">${footballer(item, { small: true })}</span><span class="card-info"><b>${esc(item.name).toUpperCase()}</b><small>${esc(item.rarity)} · View moves ↗</small></span></button>`).join('');
+  $('#roster-grid').innerHTML = visibleRoster.map(item => `<button class="roster-card ${item.id === selected ? 'selected' : ''} ${hasStyle(item.id) ? '' : 'locked'}" data-action="select-character" data-character="${esc(item.id)}" style="--card-color:${rarityColors[item.rarity]}" aria-label="View ${esc(item.name)} moves${hasStyle(item.id) ? '' : ', locked'}" aria-haspopup="dialog" aria-pressed="${item.id === selected}"><i class="card-rarity"></i>${equippedStyle() === item.id ? '<span class="card-equipped">✓</span>' : hasStyle(item.id) ? '' : '<svg class="card-lock" aria-hidden="true"><use href="#icon-lock"/></svg>'}<span class="card-art">${footballer(item, { small: true })}</span><span class="card-info"><b>${esc(item.name).toUpperCase()}</b><small>${esc(item.rarity==='admin'?'ADMIN':item.rarity)} · View moves ↗</small></span></button>`).join('');
 }
 
 
@@ -209,15 +241,15 @@ function renderPlaybook(character) {
   const base = '<div class="preview-skill"><kbd>F</kbd><span>Ultrashot<small>On-target shots that force a save or score add charge. After 3 qualifying shots, hold F and release for a boosted Curve Shot or Quick Shot.</small></span></div>';
   const skills = character.skills.length ? character.skills.map((skill, index) => move(skill, index + 1)).join('') : '<p class="empty-skills">A clean slate. Master movement, shooting, and the art of a perfect tackle.</p>';
   const passive = character.passive ? `<div class="preview-skill passive-preview" title="${esc(character.passive.description)}"><kbd>✦</kbd><span>${esc(character.passive.name)}<small>${esc(character.passive.description)}</small></span></div>` : '';
-  const awakeWithBall = getSkills({character: character.id, ability: {}}, true, true);
-  const alternateMoves = getSkills({character: character.id, ability: {}}, true, false).map((skill, index) => ({skill, index})).filter(({skill, index}) => skill.name !== awakeWithBall[index]?.name);
+  const awakeWithBall = skillsFor({character: character.id, ability: {}}, true, true);
+  const alternateMoves = skillsFor({character: character.id, ability: {}}, true, false).map((skill, index) => ({skill, index})).filter(({skill, index}) => skill.name !== awakeWithBall[index]?.name);
   const awakened = character.awakening ? `<details class="awakening-preview"><summary><kbd>E</kbd><span>${esc(character.awakening.name)}</span><small>${character.awakening.duration}s</small></summary><p>${esc(character.awakening.description)}</p>${awakeWithBall.map((skill, index) => move(skill, index + 1)).join('')}${alternateMoves.length ? '<p>Without the ball:</p>' + alternateMoves.map(({skill, index}) => move(skill, index + 1)).join('') : ''}</details>` : '';
   return skills + base + passive + awakened + '<button class="button outline playbook-guide-button" data-action="character-guide" aria-haspopup="dialog">See what every move does ↗</button>';
 }
 
 function guideVariants(character, awakened = false, ability = {}, previewDlsi=false) {
   const player = { character: character.id,dlsi:previewDlsi?{moves:moveQuests(character.id).map(()=>true),awakening:true}:selectedVariants(profile,character.id),overtimeAwakening:previewDlsi,awakened,awakeningLeft:awakened?1:0, ability: ['emperor', 'magician'].includes(character.id) ? { chemicalPartnerId: -1, ...ability } : ability };
-  const withBall = getSkills(player, awakened, true), withoutBall = getSkills(player, awakened, false);
+  const withBall = skillsFor(player, awakened, true), withoutBall = skillsFor(player, awakened, false);
   if(['chameleon','impulsive','prodigy'].includes(character.id)){const variants=[...withBall,...withoutBall];for(const state of [{duoDefensive:true},{duoCurve:6},{duoAwakeOff:true},{duoFollow:{name:'heel'}},{duoFollow:{name:'textbook'}},{duoFollow:{name:'fall'}},{duoFollow:{name:'screamer'}}])variants.push(...getSkills({...player,ability:state},awakened,true));for(const axes of[{duoInputX:1},{duoInputY:1}])variants.push(...getSkills({...player,...axes},awakened,true));return [...new Map(variants.map(s=>[s.name,s])).values()];}
   return withBall.flatMap((skill, index) => {
     const alternate = withoutBall[index];
@@ -226,7 +258,7 @@ function guideVariants(character, awakened = false, ability = {}, previewDlsi=fa
   });
 }
 function characterGuide() {
-  const character = characterOf(selected), unlocked = profile.unlocked.includes(character.id);
+  const character = characterOf(selected), unlocked = hasStyle(character.id);
   const moves = guideVariants(character), awakened = character.awakening ? guideVariants(character, true) : [];
   const known = new Set([...moves, ...awakened].map(skill => skill.name));
   const followupState = { precisionFollowup: 1, placementFollowup: 1, heelFollowup: 1, fakeVolleyStreak: 3, rouletteFollowup: 1, pinpointFollowup: 1, butterflyFollowup: 5, emperorFollowup: 5 };
@@ -234,11 +266,12 @@ function characterGuide() {
     if (known.has(skill.name)) return false;
     known.add(skill.name); return true;
   });
-  const moveCards = list => list.map(skill => `<article class="guide-move"><header><kbd>${esc(skill.key)}</kbd><h4>${esc(skill.name)}</h4><small class="guide-cooldown">${skill.once ? 'Once per awakening' : `${skill.cooldown}s cooldown`}</small></header>${skill.condition ? `<small class="guide-condition">${esc(skill.condition)}</small>` : ''}<p>${esc(skill.description)}</p></article>`).join('');
+  if(privatePractice?.id===character.id)followups.push({...privatePractice.chemist,key:2});
+  const moveCards = list => list.map((skill,index) => `<article class="guide-move"><header><kbd>${esc(skill.key??index+1)}</kbd><h4>${esc(skill.name)}</h4><small class="guide-cooldown">${skill.once ? 'Once per awakening' : `${skill.cooldown}s cooldown`}</small></header>${skill.condition ? `<small class="guide-condition">${esc(skill.condition)}</small>` : ''}<p>${esc(skill.description)}</p></article>`).join('');
   const dlSkills=QUESTS[character.id]?[...guideVariants(character,false,{},true),...guideVariants(character,true,{dlChemicalAvailable:true,dlOpponentEmperorPresent:true},true),...guideVariants(character,false,{dlCalculated:1,dlLefty:0,dlFade:1,dlAccel:1,dlBlast:1,dlAssist:2},true),...guideVariants(character,false,{dlLefty:1,dlAccel:2},true)].filter((s,i,list)=>list.findIndex(t=>t.name===s.name)===i):[];
   const awakening = character.awakening;
   const awakeningRequirement = awakening?.requires === 'on-ball' ? 'Activate with the ball.' : awakening?.requires === 'off-ball' ? 'Activate without the ball.' : 'Activate with or without the ball.';
-  openModal(`<div class="character-guide"><div class="character-guide-heading"><div class="guide-portrait" aria-hidden="true">${footballer(character, { small: true })}</div><div><span class="modal-eyebrow">THE PLAYBOOK / MOVE GUIDE</span><h2 class="modal-title" id="modal-title" tabindex="-1" autofocus>${esc(character.name)}</h2><span class="guide-rarity">${esc(character.rarity)}</span></div></div><p class="modal-description">${esc(character.description)}</p>${unlocked ? '' : '<p class="guide-note">You can explore every move before unlocking this character.</p>'}<section class="guide-section"><h3>Moves</h3><div class="guide-moves">${moves.length ? moveCards(moves) : '<p class="modal-description">Characterless has no special moves. Use movement, tackle / dribble, and Ultrashot to play.</p>'}</div></section>${followups.length ? `<section class="guide-section"><h3>Unlocked follow-ups</h3><p class="guide-note">Use the same move key again when its follow-up appears.</p><div class="guide-moves">${moveCards(followups)}</div></section>` : ''}<section class="guide-section guide-ultrashot"><h3>Ultrashot · every character</h3><p>Only on-target shots that force a save or score add Ultrashot charge. Passes, misses, own goals and automatic-goal specials do not count. After 3 qualifying shots, hold F or the Ultrashot button and release for a boosted Curve Shot or Quick Shot. Normal mouse shots keep your earned charge until you choose to use it. Long shots can miss, and keepers can still save it.</p></section>${character.passive ? `<section class="guide-section guide-passive"><h3>Passive · ${esc(character.passive.name)}</h3><p>${esc(character.passive.description)}</p></section>` : ''}${awakening ? `<section class="guide-section guide-awakening"><h3>Awakening · ${esc(awakening.name)}</h3><p>Press E when ready. ${awakeningRequirement} Lasts ${awakening.duration} seconds.</p><p>${esc(awakening.description)}</p><div class="guide-moves">${moveCards(awakened)}</div></section>` : '<p class="guide-note">This character has no awakening.</p>'}${dlSkills.length?`<section class="guide-section"><h3>Destruction League I variants</h3><p>Preview every unlock. Each quest unlocks its own move; 300 league points unlock the awakening. Enable unlocked variants in the character menu.</p>${moveCards(dlSkills)}</section>`:''}<p class="guide-note">Moves that need a teammate are unavailable in 1v1.</p><footer class="guide-actions">${unlocked && profile.equipped !== character.id ? `<button class="button primary" data-action="equip-reveal" data-character="${esc(character.id)}">Equip ${esc(character.name)} ${icon('check')}</button>` : ''}<button class="button outline" data-action="close-modal">Back to characters</button></footer></div>`, true);
+  openModal(`<div class="character-guide"><div class="character-guide-heading"><div class="guide-portrait" aria-hidden="true">${footballer(character, { small: true })}</div><div><span class="modal-eyebrow">THE PLAYBOOK / MOVE GUIDE</span><h2 class="modal-title" id="modal-title" tabindex="-1" autofocus>${esc(character.name)}</h2><span class="guide-rarity">${esc(character.rarity==='admin'?'ADMIN':character.rarity)}</span></div></div><p class="modal-description">${esc(character.description)}</p>${unlocked ? '' : '<p class="guide-note">You can explore every move before unlocking this character.</p>'}<section class="guide-section"><h3>Moves</h3><div class="guide-moves">${moves.length ? moveCards(moves) : '<p class="modal-description">Characterless has no special moves. Use movement, tackle / dribble, and Ultrashot to play.</p>'}</div></section>${followups.length ? `<section class="guide-section"><h3>Unlocked follow-ups</h3><p class="guide-note">Use the same move key again when its follow-up appears.</p><div class="guide-moves">${moveCards(followups)}</div></section>` : ''}<section class="guide-section guide-ultrashot"><h3>Ultrashot · every character</h3><p>Only on-target shots that force a save or score add Ultrashot charge. Passes, misses, own goals and automatic-goal specials do not count. After 3 qualifying shots, hold F or the Ultrashot button and release for a boosted Curve Shot or Quick Shot. Normal mouse shots keep your earned charge until you choose to use it. Long shots can miss, and keepers can still save it.</p></section>${character.passive ? `<section class="guide-section guide-passive"><h3>Passive · ${esc(character.passive.name)}</h3><p>${esc(character.passive.description)}</p></section>` : ''}${awakening ? `<section class="guide-section guide-awakening"><h3>Awakening · ${esc(awakening.name)}</h3><p>Press E when ready. ${awakeningRequirement} Lasts ${awakening.duration} seconds.</p><p>${esc(awakening.description)}</p><div class="guide-moves">${moveCards(awakened)}</div></section>` : '<p class="guide-note">This character has no awakening.</p>'}${dlSkills.length?`<section class="guide-section"><h3>Destruction League I variants</h3><p>Preview every unlock. Each quest unlocks its own move; 300 league points unlock the awakening. Enable unlocked variants in the character menu.</p>${moveCards(dlSkills)}</section>`:''}<p class="guide-note">Moves that need a teammate are unavailable in 1v1.</p><footer class="guide-actions">${unlocked && equippedStyle() !== character.id ? `<button class="button primary" data-action="equip-reveal" data-character="${esc(character.id)}">Equip ${esc(character.name)} ${icon('check')}</button>` : ''}<button class="button outline" data-action="close-modal">Back to characters</button></footer></div>`, true);
   previousFocus = $(`.roster-card[data-character="${character.id}"]`);
 }
 
@@ -422,11 +455,15 @@ async function startMatch(mode = 'bot', connection = null) {
   closeModal({ keepOnline: true, resume: false });
   game?.stop(); gameMode = mode; localTeam = connection?.localTeam || 0; localPlayerId = connection?.localPlayerId ?? localTeam; hudSignature = null; lastNetworkState = 0; lastState = null;
   showScreen('game');
-  const character = characterOf(profile.equipped), remote = connection?.remoteProfile;
+  const format = connection?.gameFormat || (mode === 'bot' ? offlineFormat : 'standard-1v1');
+  const rule=rulesFor(format,connection?.settings||{});
+  const kit=mode==='bot'&&!connection&&usingAccount&&practiceEquipped&&['bot-standard','bot-2v2','bot-3v3'].includes(format)?privatePractice:null;
+  const matchStyle=kit?.id||profile.equipped;
+  const character=characterOf(matchStyle),remote=connection?.remoteProfile;
+  if(potionPanel)potionPanel.hidden=true;
   $('#hud-character').textContent = character.name.toUpperCase(); $('#hud-name').textContent = profile.name;
   $('#hud-rarity').textContent = character.rarity.toUpperCase(); $('#hud-rarity').style.color = rarityColors[character.rarity]; $('#hud-rarity').style.background = `${rarityColors[character.rarity]}25`;
-  const format = connection?.gameFormat || (mode === 'bot' ? offlineFormat : 'standard-1v1');
-  const rule=rulesFor(format,connection?.settings||{});roundReceipt={id:crypto.randomUUID(),character:['raw','penalties','penalty-practice'].includes(rule.variant)?'none':profile.equipped,format,settled:false,account:usingAccount};
+  roundReceipt={id:crypto.randomUUID(),character:['raw','penalties','penalty-practice'].includes(rule.variant)?'none':matchStyle,format,settled:false,account:usingAccount};
 
   const teamMatch = connection?.players ? connection.players.filter(player => player.team === localTeam).length > 1 : rule.size>1;
   $('#blue-name').textContent = localTeam === 0 ? teamMatch ? 'YOUR TEAM' : 'YOU' : 'RIVALS'; $('#red-name').textContent = localTeam === 1 ? teamMatch ? 'YOUR TEAM' : 'YOU' : mode === 'bot' || format === 'bot-team' ? 'RIVAL AI' : 'RIVALS';
@@ -435,7 +472,7 @@ async function startMatch(mode = 'bot', connection = null) {
   $('#awakening-status').hidden = true; $('#awakening-announcement').hidden = true;
   const seed=connection?.seed||crypto.randomUUID().replaceAll('-','');
   game = new Game($('#game-canvas'), {
-    mode,seed,cosmetics:profile.cosmetics,career:profile.career,recordAudit:mode!=='guest',dlsi:selectedVariants(profile,profile.equipped),flow:profile.flow, gameFormat: format, players: connection?.players, settings: connection?.settings, character: profile.equipped, username: profile.name, localTeam, localPlayerId,
+    mode,seed,practiceKit:kit,cosmetics:profile.cosmetics,career:profile.career,recordAudit:mode!=='guest',dlsi:selectedVariants(profile,matchStyle),flow:profile.flow, gameFormat: format, players: connection?.players, settings: connection?.settings, character: matchStyle, username: profile.name, localTeam, localPlayerId,
     opponentCharacter: remote?.character,botCharacters:offlineBots,
     opponentUsername: remote?.username || 'RIVAL AI',
     onState: updateHUD,
@@ -449,6 +486,10 @@ async function startMatch(mode = 'bot', connection = null) {
 
 function skillRequirement(player, slot, hasBall) {
   const id = characterOf(player.character).id, awakened = player.awakened;
+  if(privatePractice?.id===id){
+    if(awakened&&slot===0)return 'Hold possession for 10s and reach the attacking half';
+    return privatePractice.skills(player,awakened,hasBall)[slot]?.description||'';
+  }
   const teamAvailable = lastState?.players?.some(other => other.id !== player.id && other.team === player.team);
   const teamOnly = teamAvailable ? 'Needs a teammate' : 'Team mode only';
   if(id==='malicia')return slot===0?teamOnly:slot===1?hasBall?'Needs the ball':'Off ball · face the ball':'Opponent carries';if(id==='raven')return slot===0?'Needs the ball':slot===1?awakened?'Airborne ball':'Any time':'Needs the ball';
@@ -500,7 +541,8 @@ function updateHUD(state) {
   const power = Math.max(5, Math.min(100, Math.round(shotMeter?.power ?? player.charge ?? 5)));
   $('#charge-value').textContent = `${power} / 100`; $('#charge-fill').style.width = `${power}%`;
   $('.shot-charge').classList.toggle('is-charging', !!player.charging || !!player.shotWindup);
-  const skills = getSkills(player, player.awakened, hasBall);
+  const skills = skillsFor(player,player.awakened,hasBall);
+  updatePotionPanel();
   const signature = `${character.id}:${skills.map((skill, index) => `${skill.name}:${skill.used}:${skillRequirement(player, index, hasBall)}`).join('|')}`;
   if (signature !== hudSignature) {
     hudSignature = signature;
@@ -523,7 +565,10 @@ function updateHUD(state) {
     const wipe = $('.cooldown-wipe', button), number = $('em', button);
     button.classList.toggle('on-cooldown', cooldown > .05 || used); wipe.hidden = cooldown <= .05 && !used;
     wipe.style.transform = `scaleY(${used ? 1 : Math.min(1, cooldown / (skill?.cooldown || (hasBall ? ACTION_COOLDOWNS.dribble : ACTION_COOLDOWNS.tackle)))})`;
-    number.hidden = cooldown <= .05 && !used; number.textContent = used ? 'USED' : `${Math.max(0, cooldown).toFixed(1)}s`;
+    const wait=skill?.wait||0;
+    if(skill?.wait!==undefined)button.disabled=used||wait>.000001;
+    number.hidden = cooldown <= .05 && !used && wait<=.000001;
+    number.textContent = used ? 'USED' : `${Math.max(wait,cooldown).toFixed(1)}s`;
     button.setAttribute('aria-label', `${index + 1}: ${skill.name}. ${used ? 'Used' : cooldown > .05 ? `${cooldown.toFixed(1)} seconds remaining` : skillRequirement(player, index, hasBall) || 'Ready'}`);
   });
   const flowButton=$('#flow-button'),flow=flowOf(player.flow);if(flowButton){flowButton.disabled=!canPlay||!flow||player.flowLeft>0||(player.flowMeter||0)<20;flowButton.classList.toggle('flow-active',player.flowLeft>0);$('#flow-name').textContent=flow?.name||'No Flow';$('#flow-status').textContent=player.flowLeft>0?`${player.flowLeft.toFixed(1)}s`:`${Math.floor(player.flowMeter||0)}% · needs 20%`;}
@@ -538,6 +583,22 @@ function updateHUD(state) {
   $('#game-status').textContent = state.message || '';
   updateReplayControl(state);
   // The game renderer owns celebrations, replay labels, and cutscenes so all camera effects stay synchronized.
+}
+function updatePotionPanel(){
+  const kit=game?.practiceKit;
+  const choosing=kit?.choiceOpen(game);
+  if(!choosing){if(potionPanel)potionPanel.hidden=true;return;}
+  if(!potionPanel){
+    potionPanel=document.createElement('div');
+    potionPanel.className='potion-choices';
+    potionPanel.setAttribute('role','group');
+    potionPanel.setAttribute('aria-label','Choose a potion');
+    $('#game-screen').append(potionPanel);
+    potionPanel.innerHTML=kit.choices.map((name,index)=>`<button class="button primary" data-action="use-skill" data-key="${index+1}"><kbd>${index+1}</kbd> ${esc(name)}</button>`).join('');
+    potionPanel.hidden=true;
+  }
+  if(potionPanel.hidden)game.unlockCursor();
+  potionPanel.hidden=false;
 }
 function updateReplayControl(state) {
   const button = $('#skip-replay');
@@ -716,7 +777,21 @@ function variantPanel(character){
  return `<section class="variant-panel"><h3>Destruction League I</h3>${character.id==='supersonic'?'<p>First quest unlocks both moves 1 and 2.</p>':''}<p>${data.points||0} / 300 points for awakening</p>${quests.map(([key,target,label],i)=>`<label><input type="checkbox" data-variant="${character.id}" data-slot="${i}"${variants.moves[i]?' checked':''}${unlocks.moves[i]?'':' disabled'}><span>DLSI move ${i+1}<small>${esc(label)} · ${Math.min(target,Math.floor(data[key]||0))}/${target}</small></span></label>`).join('')}<label><input type="checkbox" data-variant="${character.id}" data-slot="awakening"${variants.awakening?' checked':''}${unlocks.awakening?'':' disabled'}><span>DLSI awakening<small>${unlocks.awakening?'Unlocked · choose either version':'Earn 300 league points'}</small></span></label></section>`;
 }
 async function changeVariant(character,slot,enabled){try{const key=slot==='awakening'?slot:Number(slot);if(usingAccount)await gameAccount.mutate('variant',{character,slot:key,enabled});else{Object.assign(profile,toggleVariant(profile,character,key,enabled));save();}renderCharacters();toast('Move variant updated. Applies next match.');}catch(e){toast(e.message);renderCharacters();}}
-async function equipStyle(id,close){try{if(!profile.unlocked.includes(id))return;if(usingAccount)await gameAccount.mutate('equip',{character:id});else{profile.equipped=id;save();}selected=id;renderCharacters();if(close)closeModal();toast(`${characterOf(id).name} equipped.`);}catch(e){toast(e.message);}}
+async function equipStyle(id,close){
+ try{
+  if(!hasStyle(id))return;
+  if(privatePractice?.id===id)practiceEquipped=true;
+  else{
+   if(usingAccount&&id!==profile.equipped)await gameAccount.mutate('equip',{character:id});
+   else if(!usingAccount){profile.equipped=id;save();}
+   practiceEquipped=false;
+  }
+  selected=id;
+  renderCharacters();
+  if(close)closeModal();
+  toast(`${characterOf(id).name} equipped.`);
+ }catch(e){toast(e.message);}
+}
 async function settleRound(result,{abandoned=false,opponentAbandoned=false}={}){
  const receipt=roundReceipt;if(!receipt||receipt.settled)return;receipt.settled=true;
  const p=result.players?.find(p=>p.id===localPlayerId),args={matchId:receipt.id,character:receipt.character,team:localTeam,score:result.score,stats:p?.stats||{},format:receipt.format,abandoned,opponentAbandoned};

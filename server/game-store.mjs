@@ -1,3 +1,4 @@
+import {ownsPrivatePractice} from './private-practice-owner.mjs';
 import {createRequire} from 'node:module';
 import {assertTargetConfig} from './pixel-target.mjs';
 import {PRODIGY_EVENT,normaliseProgress,splitGameMoney,joinGameMoney,stageLeaderboard,STYLE_IDS} from '../progression.js';
@@ -6,7 +7,7 @@ export const GAME_TABLES=Object.freeze(['schema_meta','profiles','matches','oper
 const date=v=>new Date(v).getTime();
 /** A separate additive namespace on the same explicitly approved Rematch target.
  * Existing auth DDL, rows, cookie lifetimes and epoch rules are never changed. */
-export function createGameStore(config,{history,PoolClass}={}){
+export function createGameStore(config,{history,PoolClass,privatePracticeOwner}={}){
  assertTargetConfig(config);if(!/^[a-f0-9]{64}$/.test(history||''))deny();
  const Pool=PoolClass||require('pg').Pool,pool=new Pool({...config.connection,password:()=>config.connection.password,options:'-c search_path=pg_catalog -c timezone=UTC',replication:'false',client_encoding:'UTF8',sslnegotiation:'postgres',max:3,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,application_name:'rematch-game-progression'});pool.on?.('error',()=>{});
  async function verify(c){
@@ -40,9 +41,10 @@ export function createGameStore(config,{history,PoolClass}={}){
  async function operation(tokenHash,work,anonymous=false){let c,began=false,commitSent=false;try{
   c=await pool.connect();await c.query('BEGIN');began=true;await c.query("SET LOCAL statement_timeout='5000ms'");await c.query("SET LOCAL lock_timeout='3000ms'");await verify(c);
   await c.query('SELECT pg_advisory_xact_lock(1919249761,1734438245)');
-  const live=async()=>{const row=(await c.query(`SELECT s.account_id,s.expires_at FROM rematch_pixel.sessions s JOIN rematch_pixel.bindings b ON b.issuer=s.issuer AND b.subject=s.subject AND b.account_id=s.account_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND s.signed_epoch=b.floor_epoch FOR SHARE OF s,b`,[tokenHash])).rows[0];if(!row)throw Object.assign(new Error('Your Rematch session ended. Sign in again to continue.'),{status:401});return row;};
-  const actor=anonymous?null:(await live()).account_id;
-  const tx={actor,now:async()=>date((await c.query('SELECT clock_timestamp() AS now')).rows[0].now),
+  const live=async()=>{const row=(await c.query(`SELECT s.account_id,s.expires_at,s.issuer,s.subject FROM rematch_pixel.sessions s JOIN rematch_pixel.bindings b ON b.issuer=s.issuer AND b.subject=s.subject AND b.account_id=s.account_id WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() AND s.signed_epoch=b.floor_epoch FOR SHARE OF s,b`,[tokenHash])).rows[0];if(!row)throw Object.assign(new Error('Your Rematch session ended. Sign in again to continue.'),{status:401});return row;};
+  const session=anonymous?null:await live();
+  const actor=session?.account_id||null;
+  const tx={actor,privatePractice:ownsPrivatePractice(session,privatePracticeOwner),now:async()=>date((await c.query('SELECT clock_timestamp() AS now')).rows[0].now),
    profile:async id=>{let r=(await c.query('SELECT money,progress FROM rematch_game.profiles WHERE account_id=$1 FOR UPDATE',[id])).rows[0];if(!r)r={money:0,progress:{}};return {...r.progress,money:joinGameMoney(r.money,r.progress?._moneyCents)};},
    displayName:async id=>(await c.query('SELECT display_name FROM rematch_pixel.accounts WHERE id=$1',[id])).rows[0]?.display_name,
    saveProfile:async(id,p)=>{const n=normaliseProgress(p),{money,...progress}=n;const wallet=splitGameMoney(money);progress._moneyCents=wallet.cents;await c.query('INSERT INTO rematch_game.profiles(account_id,money,progress) VALUES($1,$2,$3::jsonb) ON CONFLICT(account_id) DO UPDATE SET money=EXCLUDED.money,progress=EXCLUDED.progress,updated_at=clock_timestamp()',[id,wallet.whole,JSON.stringify(progress)]);},

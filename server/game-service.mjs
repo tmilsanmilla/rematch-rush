@@ -5,10 +5,12 @@ import {PRODIGY_EVENT,accountSettings,AVATAR_COLORS,AVATAR_FONTS,normaliseProgre
 import {selectedVariants} from '../progression.js';
 import {FLOW_IDS} from '../flow.js';
 import {ENGINE_VERSION,PRODIGY_ENGINE_VERSION,KEEPER_ENGINE_VERSION} from '../match-audit.js';
+import practiceKit from './practice-kit.mjs';
 import {replayMatch} from './game-replay.mjs';
 import {rulesFor,MATCH_RULES} from '../match-rules.js';
 const fail=(message,status=400)=>{throw Object.assign(new Error(message),{status});};
 const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(x);
+const practiceFormats=new Set(['bot-standard','bot-2v2','bot-3v3']);
 const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const odds={normal:[['common',4400],['rare',3000],['epic',1500],['legendary',840],['world class',220],['master',40]],lucky:[['rare',3300],['epic',4500],['legendary',1300],['world class',700],['master',200]]};
 const rarities=Object.fromEntries(['common','rare','epic','legendary','world class','master'].map(r=>[r,ROSTER.filter(c=>c.rarity===r).map(c=>c.id)]));
@@ -20,12 +22,16 @@ export function createGameService(store,{choose=chooseSpin}={}){
  async function run(tokenHash,action,input={}){return store.transaction(tokenHash,async tx=>{
   const actor=tx.actor,now=await tx.now();if(!actor)fail('Sign in to your Rematch account.',401);
   const ban=await tx.ban(actor),banned=ban?.active&&banMinutes(ban.until,now)!==-1;
+  if(action==='practice-kit'){
+   if(!tx.privatePractice||banned)fail('Unknown game operation.',404);
+   return {privatePractice:true};
+  }
   const admin=await tx.isAdmin(actor);
   if(banned&&!['status','appeal'].includes(action))fail('This account is banned.',403);
   const stored=await tx.profile(actor);
   let profile=normaliseProgress(stored);
   if(!stored.settings&&typeof tx.displayName==='function')profile.settings.name=accountSettings({name:await tx.displayName(actor)}).name;
-  if(action==='status')return {authenticated:true,accountId:actor,profile,admin,banned:banned?{reason:ban.reason,minutes:banMinutes(ban.until,now),until:ban.until}:null};
+  if(action==='status')return {authenticated:true,accountId:actor,profile,admin,...(tx.privatePractice&&!banned?{privatePractice:true}:{}),banned:banned?{reason:ban.reason,minutes:banMinutes(ban.until,now),until:ban.until}:null};
   if(action==='leaderboard')return tx.leaderboard();
   if(input.expectedAccountId!==undefined&&input.expectedAccountId!==actor)fail('Return to the original account before retrying this operation.',409);
   if(!uuid(input.operationId))fail('Use a new operation ID.');
@@ -41,19 +47,23 @@ export function createGameService(store,{choose=chooseSpin}={}){
   else if(action==='equip-flow'){profile=equipFlow(profile,input.flow);await tx.saveProfile(actor,profile);result={profile};}
   else if(action==='spin'){if(!['normal','lucky'].includes(input.type))fail('Choose a spin.');const purchase=buySpin(profile,input.type,()=>choose(input.type),{free:PRODIGY_EVENT.freeSpins});await tx.saveProfile(actor,purchase.progress);result={profile:purchase.progress,id:purchase.id,duplicate:purchase.duplicate,cost:purchase.cost};}
   else if(action==='start'){
-   if(input.engine!==ENGINE_VERSION)fail('Refresh Rematch Rush before starting another account match.',409);
-   if(!uuid(input.matchId)||!Object.hasOwn(MATCH_RULES,input.format)||!profile.unlocked.includes(input.character))fail('Invalid match selection.');
+   const privateRound=input.engine===practiceKit.engine;
+   if(privateRound&&(!tx.privatePractice||!practiceFormats.has(input.format)||input.character!==practiceKit.id||input.localPlayerId!==0))fail('Invalid match selection.');
+   if(!privateRound&&input.engine!==ENGINE_VERSION)fail('Refresh Rematch Rush before starting another account match.',409);
+   if(!uuid(input.matchId)||!Object.hasOwn(MATCH_RULES,input.format)||(!privateRound&&!profile.unlocked.includes(input.character)))fail('Invalid match selection.');
    const rule=rulesFor(input.format,input.settings||{});if(!/^[a-f0-9]{32}$/.test(input.seed||'')||!Number.isInteger(input.localPlayerId)||!Array.isArray(input.players)||input.players.length<2||input.players.length>6)fail('A fixed match roster and seed are required.');
-   const players=input.players.map(p=>{if(!p||typeof p!=='object'||!Number.isInteger(p.id)||p.id<0||p.id>5||p.team!==p.id%2||!STYLE_IDS.includes(p.character)||typeof p.isBot!=='boolean'||p.flow!=null&&!FLOW_IDS.includes(p.flow))fail('Invalid match roster.');return {id:p.id,team:p.team,character:p.character,isBot:p.isBot,flow:typeof p.flow==='string'?p.flow:'none',cosmetics:cosmeticLoadout(p.cosmetics),name:String(p.name||'Player').slice(0,24),dlsi:{moves:Array.from({length:4},(_,i)=>p.dlsi?.moves?.[i]===true),awakening:p.dlsi?.awakening===true}};});const local=players.find(p=>p.id===input.localPlayerId),variants=selectedVariants(profile,input.character);if(local&&local.flow!==(['raw','penalties','penalty-practice'].includes(rule.variant)?'none':profile.flow))fail('Your Flow does not match your account.');if(new Set(players.map(p=>p.id)).size!==players.length||[0,1].some(t=>players.filter(p=>p.team===t).length<1||players.filter(p=>p.team===t).length>3)||!local||local.isBot||local.character!==(['raw','penalties','penalty-practice'].includes(rule.variant)?'none':input.character)||JSON.stringify(local.dlsi)!==JSON.stringify({moves:Array.from({length:4},(_,i)=>variants.moves[i]===true),awakening:variants.awakening}))fail('Your match character or variants do not match your account.');
-   const auditPlan={engine:ENGINE_VERSION,format:input.format,seed:input.seed,players,localPlayerId:input.localPlayerId,settings:{duration:rule.duration,variant:rule.variant,scoreLimit:[3,5,10].includes(input.settings?.scoreLimit)?input.settings.scoreLimit:0}};await tx.saveProfile(actor,profile);await tx.abandonActive(actor);
-   await tx.startMatch({id:input.matchId,actor,format:input.format,character:['raw','penalties','penalty-practice'].includes(rule.variant)?'none':input.character,settings:{duration:rule.duration,variant:rule.variant,auditPlan},startedAt:now,state:'active'});result={matchId:input.matchId};
+   const players=input.players.map(p=>{if(!p||typeof p!=='object'||!Number.isInteger(p.id)||p.id<0||p.id>5||p.team!==p.id%2||(!STYLE_IDS.includes(p.character)&&!(privateRound&&p.id===0&&p.character===practiceKit.id))||typeof p.isBot!=='boolean'||p.flow!=null&&!FLOW_IDS.includes(p.flow))fail('Invalid match roster.');return {id:p.id,team:p.team,character:p.character,isBot:p.isBot,flow:typeof p.flow==='string'?p.flow:'none',cosmetics:cosmeticLoadout(p.cosmetics),name:String(p.name||'Player').slice(0,24),dlsi:{moves:Array.from({length:4},(_,i)=>p.dlsi?.moves?.[i]===true),awakening:p.dlsi?.awakening===true}};});const local=players.find(p=>p.id===input.localPlayerId),variants=selectedVariants(profile,input.character);if(local&&local.flow!==(['raw','penalties','penalty-practice'].includes(rule.variant)?'none':profile.flow))fail('Your Flow does not match your account.');if(new Set(players.map(p=>p.id)).size!==players.length||[0,1].some(t=>players.filter(p=>p.team===t).length<1||players.filter(p=>p.team===t).length>3)||!local||local.isBot||local.character!==(['raw','penalties','penalty-practice'].includes(rule.variant)?'none':input.character)||JSON.stringify(local.dlsi)!==JSON.stringify({moves:Array.from({length:4},(_,i)=>variants.moves[i]===true),awakening:variants.awakening}))fail('Your match character or variants do not match your account.');
+   if(privateRound&&(local.character!==practiceKit.id||players.some(p=>p.id!==0&&!p.isBot)||players.length!==rule.size*2||[0,1].some(team=>players.filter(p=>p.team===team).length!==rule.size)))fail('Invalid match selection.');
+   const auditPlan={engine:input.engine,format:input.format,seed:input.seed,players,localPlayerId:input.localPlayerId,settings:{duration:rule.duration,variant:rule.variant,scoreLimit:[3,5,10].includes(input.settings?.scoreLimit)?input.settings.scoreLimit:0}};await tx.saveProfile(actor,profile);await tx.abandonActive(actor);
+   await tx.startMatch({id:input.matchId,actor,format:input.format,character:privateRound||['raw','penalties','penalty-practice'].includes(rule.variant)?'none':input.character,settings:{duration:rule.duration,variant:rule.variant,auditPlan},startedAt:now,state:'active'});result={matchId:input.matchId};
   }else if(action==='finish'){
    const match=await tx.match(input.matchId);if(!match||match.actor!==actor)fail('This match does not belong to your account.',404);
    if(match.state!=='active')fail('This match has already ended.',409);
    const outcome=['finished','abandoned','opponent-left'].includes(input.outcome)?input.outcome:fail('Invalid outcome.');
    const replay=outcome==='abandoned'?{score:[0,0],stats:{},team:0}:replayMatch(match.settings.auditPlan,input.audit,{wallSeconds:Math.max(0,(now-match.startedAt)/1000),outcome});
    const {team,stats,score}=replay;
-   const league=await tx.leaderboard(),settled=settleProgress(profile,{matchId:match.id,character:match.character,team,score,stats,format:match.format,abandoned:outcome==='abandoned',opponentAbandoned:outcome==='opponent-left',leagueOpen:league.started===true&&!league.ended,earnMoney:match.settings.auditPlan?.engine!==ENGINE_VERSION,rewardsPaused:[KEEPER_ENGINE_VERSION,PRODIGY_ENGINE_VERSION].includes(match.settings.auditPlan?.engine)});
+   const privateRound=match.settings.auditPlan?.engine===practiceKit.engine;
+   const league=await tx.leaderboard(),settled=settleProgress(profile,{matchId:match.id,character:match.character,team,score,stats,format:match.format,abandoned:outcome==='abandoned',opponentAbandoned:outcome==='opponent-left',leagueOpen:league.started===true&&!league.ended,earnMoney:!privateRound&&match.settings.auditPlan?.engine!==ENGINE_VERSION,rewardsPaused:[KEEPER_ENGINE_VERSION,PRODIGY_ENGINE_VERSION].includes(match.settings.auditPlan?.engine)});
    await tx.finishMatch(match.id,outcome,hash,{score,team,stats});await tx.saveProfile(actor,settled.progress);
    if(settled.points)await tx.points(actor,match.character,settled.points);result={profile:settled.progress,money:settled.money,points:settled.points,xp:settled.xp};
   }else if(action==='appeal'){
