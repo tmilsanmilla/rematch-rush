@@ -455,7 +455,7 @@ test('the game UI preserves ordinary aiming and exposes an explicit optional cur
   assert.equal(app.node('#cursor-lock-button').attrs['aria-pressed'],'false');assert.equal(app.node('#cursor-lock-button').textContent,'CTRL LOCK');
   app.click('cursor-lock');app.updateHUD(state());assert.equal(calls,1);assert.equal(app.node('#cursor-lock-button').textContent,'UNLOCK');assert.equal(app.node('#cursor-lock-button').attrs['aria-pressed'],'true');
   const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');assert.match(html,/data-action="cursor-lock"/);
-  app.click('help');assert.match(app.node('#modal-content').innerHTML,/Point at the pitch to choose your shot direction/);assert.match(app.node('#modal-content').innerHTML,/Optional Ctrl lock/);assert.match(app.node('#modal-content').innerHTML,/25 seconds/);
+  app.click('help');assert.match(app.node('#modal-content').innerHTML,/Point at the pitch to choose your shot direction/);assert.match(app.node('#modal-content').innerHTML,/Optional Ctrl lock/);assert.match(app.node('#modal-content').innerHTML,/three seconds before the shot and play at normal speed/);
 });
 
 test('Escape releases optional cursor lock without opening the help overlay',()=>{

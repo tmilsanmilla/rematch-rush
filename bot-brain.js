@@ -178,9 +178,9 @@ export function updateBotPlayer(game, p, dt) {
   }
   const shootingLane = goalDistance <= 650 && (Math.abs(p.y - MID.y) <= 210 || goalDistance < 280);
   if (own && shootingLane && !p.motion && game.shotReady(p)) {
-    if (!brain.shot) brain.shot = { aim: chooseBotAim(game, p, random), ultraShot: game.ultraReady(p), power: 18 + randomUnit(random) * 6, strafe: randomUnit(random) < .5 ? -1 : 1, startedAt: s.elapsed };
+    if (!brain.shot || brain.shot.possessionVersion!==p.possessionVersion) brain.shot = { possessionVersion:p.possessionVersion, aim: chooseBotAim(game, p, random), ultraShot: game.ultraReady(p), power: 18 + randomUnit(random) * 6, strafe: randomUnit(random) < .5 ? -1 : 1, startedAt: s.elapsed };
     const shot = brain.shot, keeper = s.keepers?.find(k => k.team !== p.team), keeperClose = keeper && game.distance(p, keeper) < 115;
-    const release = p.charge >= shot.power || p.charging && (keeperClose && p.charge >= 5 || goalDistance < 280 && p.charge >= 14 || enemy && game.distance(p, enemy) < 90 && p.charge >= 12);
+    const release = s.elapsed-shot.startedAt>=.24 && (p.charge >= shot.power || p.charging && (keeperClose && p.charge >= 12 || goalDistance < 280 && p.charge >= 14 || enemy && game.distance(p, enemy) < 90 && p.charge >= 12));
     if (p.y <= 240) shot.strafe = 1; if (p.y >= 460) shot.strafe = -1;
     const advance = goalDistance > 460 && s.elapsed - shot.startedAt < .65;
     const keys = release ? {} : { w: shot.strafe < 0, s: shot.strafe > 0, a: advance && p.team === 1, d: advance && p.team === 0 };

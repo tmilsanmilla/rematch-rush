@@ -48,7 +48,7 @@ test('the kit is absent from browser assets, the public roster, progression and 
  const ordinary=new Game(null,{mode:'bot',gameFormat:'bot-standard',character:kit.id});
  assert.equal(ordinary.localPlayer().character,'none');
  assert.equal(ordinary.skillsFor(ordinary.localPlayer()).length,0);
- const online=new Game(null,{mode:'online',gameFormat:'standard-1v1',character:kit.id,practiceKit:kit});
+ const online=new Game(null,{mode:'online',gameFormat:'standard-1v1',character:kit.id});
  assert.equal(online.localPlayer().character,'none');
 });
 
@@ -79,7 +79,7 @@ test('the real asset handler only serves a no-store module for the immutable bou
  assert.match(await asset.text(),/Earned Respect/);
 });
 
-test('private start rejects unauthorized, online, raw and extra-human requests before any profile write',async()=>{
+test('private start rejects unauthorized, unverified online and extra-human solo requests before any profile write',async()=>{
  const {game}=setup();
  const players=game.state.players.map(({id,team,character,isBot,dlsi,flow})=>({id,team,character,isBot,dlsi,flow}));
  let entitled=false,stored;
@@ -92,7 +92,7 @@ test('private start rejects unauthorized, online, raw and extra-human requests b
  const base={operationId:randomUUID(),matchId:randomUUID(),engine:kit.engine,format:'bot-standard',character:kit.id,localPlayerId:0,players,seed:'de'.repeat(16)};
  await assert.rejects(service.run('session','start',base),/Invalid match/);
  entitled=true;
- for(const change of [{format:'standard-1v1'},{format:'bot-raw-1v1'},{engine:ENGINE_VERSION},{players:players.map(p=>({...p,isBot:false}))}]){
+ for(const change of [{format:'standard-1v1'},{engine:ENGINE_VERSION},{players:players.map(p=>({...p,isBot:false}))}]){
   await assert.rejects(service.run('session','start',{...base,...change}),/Invalid match/);
  }
  assert.equal(stored,undefined);
@@ -129,16 +129,15 @@ test('Earned Respect moves through its windup, releases a normal shot, or counte
  assert.equal(normal.b.lastTouch,normal.p.id);
 });
 
-test('Cutter Clearance wins through i-frames, loses to a dribble, and Slicing Shot uses a protected 75-power curve',()=>{
+test('Cutter Clearance’s longer slide beats i-frames and dribbles, and Slicing Shot uses a protected 75-power curve',()=>{
  for(const dribbling of [false,true]){
   const {game,p,enemy,b}=setup({ball:false});
-  Object.assign(enemy,{x:p.x+85,y:p.y,invincible:4,dribble:dribbling?4:0});
+  Object.assign(enemy,{x:p.x+218,y:p.y,invincible:4,dribble:dribbling?4:0});
   p.aim={x:enemy.x,y:enemy.y};
   game.setOwner(enemy);
   assert.equal(game.activateMeteredSkill(p,1),true);
-  advance(game,.29);
-  if(dribbling){assert.ok(p.practiceDown>1.7);assert.equal(b.owner,enemy.id);}
-  else {assert.equal(b.lastKickTeam,p.team);assert.ok(b.hadAirtime);assert.equal(b.owner,null);}
+  advance(game,.52);
+  assert.equal(p.practiceDown??0,0);assert.equal(b.lastKickTeam,p.team);assert.ok(b.hadAirtime);assert.equal(b.owner,null);
  }
  const {game,p,enemy,b}=setup();
  assert.equal(game.activateMeteredSkill(p,2),true);
@@ -247,4 +246,111 @@ test('an actual recorded private round replays deterministically using the priva
  const result=replayMatch({engine:kit.engine,format,seed,players,localPlayerId:0,settings:{duration:300}},game.audit,{wallSeconds:12,outcome:'opponent-left'});
  assert.deepEqual(result.score,game.state.score);
  assert.deepEqual(result.stats,game.localPlayer().stats);
+});
+
+test('Slicing Retrieval waits a second, follows the loose ball and cannot take away possession gained in the meantime',()=>{
+ const run=setup({ball:false});
+ const {game,p,b,enemy}=run,x=p.x;
+ Object.assign(b,{x:720,y:395,vx:0,vy:0});
+ assert.equal(game.activateMeteredSkill(p,2),true);
+ advance(game,.99);
+ assert.equal(p.x,x);
+ assert.equal(b.owner,null);
+ b.x=746;
+ advance(game,.02);
+ assert.equal(p.x,746);
+ assert.equal(b.owner,p.id);
+ assert.ok(p.cooldowns[2]>23.9);
+ const interrupted=setup({ball:false});
+ Object.assign(interrupted.b,{x:720,y:395});
+ assert.equal(interrupted.game.activateMeteredSkill(interrupted.p,2),true);
+ advance(interrupted.game,.5);
+ interrupted.game.setOwner(interrupted.enemy);
+ advance(interrupted.game,.6);
+ assert.equal(interrupted.b.owner,interrupted.enemy.id);
+});
+
+test('the verified seat retains Cutter in raw play and can release Earned Respect in a shootout',()=>{
+ for(const format of ['raw-1v1','penalties-1v1']){
+  const players=[{id:0,team:0,character:'ice',isBot:false},{id:1,team:1,character:kit.id,isBot:false}];
+  const game=new Game(null,{mode:'online',gameFormat:format,players,practiceKit:kit,practiceSeat:1,localPlayerId:0});
+  const p=game.state.players[1];
+  assert.equal(game.localPlayer().character,'none');
+  assert.equal(game.privateStyle(p),kit);
+  if(game.state.penalty){
+   game.state.penalty.turnTeam=1;
+   game.state.penalty.shooterId=1;
+   game.state.penalty.defenderId=0;
+   game.state.penalty.phase='ready';
+  }
+  game.state.kickoff=null;
+  Object.assign(p,{x:740,y:350});
+  game.setOwner(p);
+  game.setInput(p.id,{skill:1,aim:{x:70,y:340}});
+  advance(game,1.4);
+  assert.equal(p.shotsTaken,1,format);
+  assert.equal(game.state.ball.lastTouch,p.id);
+ }
+});
+
+test('room capability verifies only the issued peer, rejects revocation and never sends the owner session to the peer',async()=>{
+ const account=randomUUID(),records=new Map();
+ let entitled=true,current=true;
+ const matching = (proof)=>{
+  const entry=records.get(proof.id);
+  return current&&entry&&['hash','room','peer','seed'].every(key=>proof[key]===entry[key])?account:null;
+ };
+ const store={transaction:(_,work)=>work({
+  actor:account,privatePractice:entitled,now:async()=>10,ban:async()=>null,
+  savePracticeTicket:async proof=>records.set(proof.id,proof),
+ }),readPracticeTicket:async proof=>matching(proof)};
+ const service=createGameService(store),handler=createGameHandler({getService:()=>service});
+ const scope={room:'QWER',peer:'some-room-peer',seed:'bc'.repeat(16)};
+ const request=(action,input,authenticated=false)=>handler(new Request(SITE_ORIGIN+'/api/game/'+action,{
+  method:'POST',headers:{'Origin':SITE_ORIGIN,'Content-Type':'application/json',...(authenticated?{'Cookie':SESSION_COOKIE+'='+'a'.repeat(43)}:{})},
+  body:JSON.stringify(input)
+ }));
+ assert.equal((await request('practice-ticket',scope)).status,401);
+ entitled=false;
+ assert.equal((await request('practice-ticket',scope,true)).status,404);
+ entitled=true;
+ const ticket=await (await request('practice-ticket',scope,true)).json();
+ assert.match(ticket.ticket,/^[\w-]{36}\.[\w-]{43}$/);
+ assert.doesNotMatch(JSON.stringify(ticket),/session|accountId/);
+ const valid={...scope,ticket:ticket.ticket};
+ const module=await request('practice-peer',valid);
+ assert.equal(module.status,200);
+ assert.equal(module.headers.get('Cache-Control'),'private, no-store');
+ assert.match(await module.text(),/Earned Respect/);
+ for(const change of [{peer:'other-peer'},{room:'AB12'},{seed:'11'.repeat(16)},{ticket:''}]){
+  assert.equal((await request('practice-peer',{...valid,...change})).status,404);
+ }
+ current=false;
+ assert.equal((await request('practice-peer',valid)).status,404);
+});
+
+test('an online round accepts the private seat only with the same room seed and verified owner',async()=>{
+ const owner=randomUUID(),opponent=randomUUID(),seed='ab'.repeat(16);
+ let actor=owner,stored;
+ const ticket=randomUUID()+'.'+'x'.repeat(43);
+ const service=createGameService({transaction:(_,work)=>work({
+  actor,privatePractice:actor===owner,now:async()=>100,ban:async()=>null,isAdmin:async()=>false,
+  profile:async()=>({}),operation:async()=>null,saveOperation:async()=>{},saveProfile:async()=>{},abandonActive:async()=>{},
+  practiceTicket:async proof=>proof.room==='QWER'&&proof.seed===seed?owner:null,
+  startMatch:async value=>{stored=value;},
+ })});
+ const players=[{id:0,team:0,character:'none',isBot:false},{id:1,team:1,character:kit.id,isBot:false}];
+ const request={operationId:randomUUID(),matchId:randomUUID(),engine:kit.engine,format:'raw-1v1',settings:{},
+  character:kit.id,localPlayerId:1,players,seed,practiceAdmission:{room:'QWER',peer:'peer-123',seed,ticket,seat:1}};
+ await assert.rejects(service.run('session','start',{...request,seed:'ff'.repeat(16)}),/Invalid match/);
+ actor=opponent;
+ await assert.rejects(service.run('session','start',request),/Invalid match/);
+ await service.run('session','start',{...request,localPlayerId:0,character:'none'});
+ assert.equal(stored.settings.auditPlan.practiceSeat,1);
+ assert.equal(stored.actor,opponent);
+ assert.doesNotMatch(JSON.stringify(stored),new RegExp(ticket,'u'));
+ actor=owner;
+ await service.run('session','start',request);
+ assert.equal(stored.settings.auditPlan.players[1].character,kit.id);
+ assert.equal(stored.character,'none');
 });

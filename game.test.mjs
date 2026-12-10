@@ -109,18 +109,17 @@ test('a repeat dribble is ready before the next slide and can counter it without
   assert.equal(attacker.motion,null,'a countered slide cannot keep stealing afterward');
 });
 
-test('scoring replay preserves the whole play up to25 seconds and plays at2x for both peers', () => {
+test('scoring replay preserves three seconds before release and the complete flight for both peers', () => {
   const game=match();advance(game,8);
   const p=game.state.players[0];Object.assign(p,{x:700,y:350,aim:{x:1130,y:285}});
   giveBall(game,p);game.state.keepers[1].y=870;
   const shotStart=game.state.elapsed;withRandom(()=>0,()=>game.kick(p,40));
   for(let i=0;i<200&&game.state.phase==='play';i++)game.update(.01);
   assert.equal(game.state.phase,'celebrate');
-  assert.ok(game.goalReplay.length>=80&&game.goalReplay.length<252);
-  assert.ok(game.goalReplay[0].at<.11);
-  assert.ok(game.goalReplay.at(-1).at-game.goalReplay[0].at<=25);
+  assert.ok(game.goalReplay.length>=31&&game.goalReplay.length<52);
+  near(game.state.replayStart,shotStart-3);
+  near(game.state.replayDuration,game.goalReplay.at(-1).at-shotStart+3);
   assert.ok(game.goalReplay.at(-1).ball.x>1130);
-  assert.ok(game.state.replayDuration>=4&&game.state.replayDuration<=12.5);
   const guest=new Game(null,{mode:'guest',localTeam:1});guest.importState(game.exportState());
   assert.deepEqual(guest.goalReplay,game.goalReplay);
   assert.equal(guest.state.replayDuration,game.state.replayDuration);
@@ -278,12 +277,13 @@ test('a bot moves while charging with one stable aim and releases a midfield sho
   }
 });
 
-test('a bot releases immediately if it receives possession close to the goalkeeper',()=>{
-  const {game,bot,kicks}=botAttack();bot.x=139;giveBall(game,bot);
-  advance(game,.1);
+test('a bot takes a settling touch and charges even close to the goalkeeper',()=>{
+  const {game,bot,kicks}=botAttack();bot.x=180;game.state.ball.owner=null;game.updateKeepers=()=>{};game.setOwner(bot);
+  advance(game,.749);
+  assert.equal(kicks.length,0);
+  advance(game,.8);
   assert.equal(kicks.length,1);
-  assert.ok(kicks[0].at<=.05);
-  near(kicks[0].x,139);
+  assert.ok(kicks[0].at>=.99);
 });
 
 test('bot shot plans reset on possession changes and kickoff',()=>{
@@ -434,7 +434,7 @@ test('goal celebrates, replays only the final moments, then protects conceded ki
   game.state.ball.lastTouch = 0;
   game.goal(0);
   assert.equal(game.state.players[0].stats.goals, 1);
-  assert.ok(game.goalReplay.length>70);
+  assert.ok(game.goalReplay.length>=30&&game.goalReplay.length<=33);
   const time = game.state.time;
   advance(game, 7.49);
   assert.equal(game.state.phase, 'celebrate');
@@ -467,7 +467,7 @@ test('keeper holds for two seconds and distributes through the air at up to 65 p
 });
 
 test('keepers can save ordinary and earned Ultra shots and legacy bypass flags never guarantee a goal', () => {
-  const game=match(),striker=game.state.players[0],keeper=game.state.keepers[1];
+  const game=match(null,{keeperRandom:()=>0}),striker=game.state.players[0],keeper=game.state.keepers[1];
   for(let shot=0;shot<4;shot++){
     Object.assign(striker,{x:850,y:350,aim:{x:1130,y:350}});Object.assign(keeper,{x:1102,y:350});
     giveBall(game,striker);withRandom(()=>.999,()=>game.kick(striker,20,{manual:true,ultraShot:shot===3}));
@@ -748,14 +748,14 @@ test('seeded physical shot flights favor close chances and save weak long shots 
 
 test('keeper positioning determines a physical save, independent of the stored finishing roll',()=>{
  for(const roll of [0,.999]){
-  const game=match(),p=game.localPlayer();Object.assign(p,{x:600,y:350,aim:{x:1130,y:350}});giveBall(game,p);withRandom(()=>roll,()=>game.kick(p,20,{angle:0}));advance(game,1.2);
+  const game=match(null,{keeperRandom:()=>0}),p=game.localPlayer();Object.assign(p,{x:600,y:350,aim:{x:1130,y:350}});giveBall(game,p);withRandom(()=>roll,()=>game.kick(p,20,{angle:0}));advance(game,1.2);
   assert.equal(game.state.ball.owner,'k1');assert.deepEqual(game.state.score,[0,0]);
  }
  const game=match(),p=game.localPlayer();Object.assign(p,{x:880,y:140,aim:{x:1130,y:140}});giveBall(game,p);game.kick(p,40,{accuracy:1});advance(game,1);assert.deepEqual(game.state.score,[0,0]);
 });
 
 test('legacy shot flags cannot guarantee a goal past a physically positioned keeper',()=>{
- const game=match(),p=game.localPlayer();Object.assign(p,{x:600,y:350,aim:{x:1130,y:350}});giveBall(game,p);game.kick(p,20,{angle:0,pierceKeeper:true,unsaveable:true,finishBoost:10});advance(game,1.2);assert.equal(game.state.ball.owner,'k1');assert.equal(p.shotsTaken,1);assert.equal(p.ultraCharge,1);
+ const game=match(null,{keeperRandom:()=>0}),p=game.localPlayer();Object.assign(p,{x:600,y:350,aim:{x:1130,y:350}});giveBall(game,p);game.kick(p,20,{angle:0,pierceKeeper:true,unsaveable:true,finishBoost:10});advance(game,1.2);assert.equal(game.state.ball.owner,'k1');assert.equal(p.shotsTaken,1);assert.equal(p.ultraCharge,1);
 });
 
 test('keeper distributions and MANMARK reflections replace stale finishing metadata without spending F progress',()=>{
@@ -770,7 +770,7 @@ test('keeper distributions and MANMARK reflections replace stale finishing metad
 
 test('a favorable finishing roll still lets a well-positioned keeper physically save central shots of every type',()=>{
   for(const team of [0,1])for(const type of ['normal','curve','quick']){
-    const game=match(),p=game.state.players[team];Object.assign(p,{x:600,y:350,aim:{x:team?70:1130,y:350},ultraCharge:type==='normal'?0:3});giveBall(game,p);
+    const game=match(null,{keeperRandom:()=>0}),p=game.state.players[team];Object.assign(p,{x:600,y:350,aim:{x:team?70:1130,y:350},ultraCharge:type==='normal'?0:3});giveBall(game,p);
     let draw=0;withRandom(()=>type==='normal'?0:draw++===0?(type==='curve'?.25:.75):0,()=>game.kick(p,40,{fromF:true,ultraShot:type!=='normal'}));
     advance(game,.8);assert.equal(game.state.ball.owner,team?'k0':'k1');assert.deepEqual(game.state.score,[0,0]);
   }
@@ -805,9 +805,9 @@ test('the original pitch dimensions stay fixed while running is fifteen percent 
 
 test('an untracked goal uses recorded play and requires every human replay vote',()=>{
   const game=match();advance(game,14);const time=game.state.time;game.state.ball.lastTouch=0;game.goal(0);
-  assert.ok(game.goalReplay.length>70);
-  assert.ok(game.goalReplay[0].at<.11);
-  assert.ok(game.goalReplay.at(-1).at-game.goalReplay[0].at<=25);
+  assert.ok(game.goalReplay.length>=30&&game.goalReplay.length<=33);
+  near(game.state.replayStart,11);
+  near(game.state.replayDuration,3);
   assert.equal(game.state.scorerTeam,0);assert.equal(game.skipReplay(1),true);
   assert.equal(game.state.phase,'celebrate');assert.equal(game.skipReplay(0),true);
   assert.equal(game.state.phase,'play');assert.equal(game.state.kickoff.team,1);near(game.state.time,time);

@@ -3,9 +3,9 @@ import {FLOW_ROSTER,flowOf,remainingMoveSeconds} from './flow.js?v=4';
 import {createGameAccount} from './game-account.js?v=7';
 import {accountSettings,AVATAR_COLORS,AVATAR_FONTS,normaliseProgress,levelProgress,buyFlowSpin,equipFlow,chooseFlow,FLOW_SPIN_PRICES,settleProgress,buySpin,toggleVariant,selectedVariants,variantUnlocks,moveQuests,QUESTS,SPIN_PRICES} from './progression.js?v=8';
 import { MATCH_RULES, ONLINE_FORMATS, rulesFor } from './match-rules.js?v=2';
-import { Game, ACTION_COOLDOWNS } from './game.js?v=32';
+import { Game, ACTION_COOLDOWNS } from './game.js?v=33';
 import { ROSTER, getSkills } from './characters.js?v=15';
-import { OnlineSession } from './online.js?v=21';
+import { OnlineSession } from './online.js?v=22';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -73,6 +73,22 @@ let lastState = null;
 let audioContext = null;
 let shotPointer = null;
 let privatePractice=null,practiceOwner=null,practiceEquipped=false,potionPanel=null;
+async function requestPracticeRoom(action,input) {
+ const response=await fetch('/api/game/'+action,{method:'POST',redirect:'error',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(7000)});
+ if(!response.ok)throw new Error('Cutter access could not be verified. Sign in or rejoin the room.');
+ return response;
+}
+async function preparePracticeRoom(scope) {
+ if(!privatePractice||!practiceEquipped||!usingAccount)return null;
+ const response=await requestPracticeRoom('practice-ticket',scope);
+ return {ticket:(await response.json()).ticket,kit:privatePractice};
+}
+async function verifyPracticeRoom(proof) {
+ const response=await requestPracticeRoom('practice-peer',proof);
+ if(!response.headers.get('Content-Type')?.startsWith('text/javascript'))throw new Error('Invalid room character.');
+ const moduleUrl=URL.createObjectURL(await response.blob());
+ try{return (await import(moduleUrl)).default;}finally{URL.revokeObjectURL(moduleUrl);}
+}
 const characterOf = value => {
   const id=typeof value==='object'?value?.id:value;
   return (privatePractice?.id===id&&privatePractice?.definition)||ROSTER.find(character=>character.id===id)||ROSTER[0];
@@ -85,7 +101,7 @@ function receivePrivatePractice(account,available){
  const owner=available&&account?.privatePractice===true?account.accountId:null;
  if(practiceOwner===owner)return;
  if(privatePractice?.id===selected){selected=profile.equipped;}
- if(privatePractice&&game?.practiceKit&&currentScreen==='game'&&(!account||account.accountId!==practiceOwner)){
+ if(privatePractice&&game?.practiceSeat===localPlayerId&&currentScreen==='game'&&(!account||account.accountId!==practiceOwner)){
   game.stop();
   game=null;
   if(potionPanel)potionPanel.hidden=true;
@@ -95,7 +111,7 @@ function receivePrivatePractice(account,available){
  practiceEquipped=false;
  practiceOwner=owner;
  if(!owner)return;
- void import('/api/game/practice-kit').then(({default:kit})=>{
+ void import('/api/game/practice-kit?v=2').then(({default:kit})=>{
   if(practiceOwner!==owner||gameAccount.current?.accountId!==owner||gameAccount.current?.privatePractice!==true)return;
   privatePractice=kit;
   practiceEquipped=true;
@@ -283,7 +299,7 @@ function matchModal() {
 const PROBLEM_REPORT_URL='https://pixel-pulse-websites.vercel.app/report?site=rematch-rush';
 function reportProblemControl(){return `<a class="button outline full-button report-problem-link" href="${PROBLEM_REPORT_URL}" target="_blank" rel="noopener noreferrer">Report a problem ↗</a>`;}
 function helpModal() {
-  openModal(`<span class="modal-eyebrow">THE BASICS / A LITTLE KNOW-HOW</span><h2 class="modal-title" id="modal-title">LET YOUR FEET<br>DO THE TALKING.</h2><p class="modal-description">First to the ball. Last to give up. Outscore your opponent before the five-minute whistle.</p><div class="controls-grid"><div class="control-row"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span><strong>Move around the pitch</strong><small>Arrow keys work too. Carrying the ball slows you 20%.</small></span></div><div class="control-row"><span><kbd>⌖</kbd></span><span><strong>Aim with your mouse</strong><small>Point at the pitch to choose your shot direction. Optional Ctrl lock keeps the pointer in the game; Ctrl or Escape releases it. Long shots have more spread and can miss the goal.</small></span></div><div class="control-row"><span><kbd>CLICK</kbd></span><span><strong>Normal shot</strong><small>Hold the left mouse button or Shoot button to charge, then release. Power starts at 5 and rises by 36 each second, including fractional seconds. Only on-target shots that force a save or score add Ultrashot charge. Normal shots never spend it.</small></span></div><div class="control-row"><span><kbd>F</kbd></span><span><strong>Ultrashot · 3 on-target shots</strong><small>When all 3 soccer balls are filled, hold F or the Ultrashot button, then release. This spends the charge on a Curve Shot or Quick Shot. An empty attempt adds no charge.</small></span></div><div class="control-row"><span><kbd>C</kbd></span><span><strong>Tackle or dribble</strong><small>Off-ball: slide to steal. On-ball: evade a tackle. Dribble recovers in ${ACTION_COOLDOWNS.dribble}s; tackle takes ${ACTION_COOLDOWNS.tackle}s.</small></span></div><div class="control-row"><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd></span><span><strong>Character abilities</strong><small>Unlock a character to bring their moves to the pitch. Emperor’s chemical reaction moves to key 5 during awakening.</small></span></div><div class="control-row"><span><kbd>Q</kbd></span><span><strong>Pass to your teammate</strong><small>Use Q in team modes. Passing does not charge Ultrashot. Ground passes can be intercepted.</small></span></div><div class="control-row"><span><kbd>X</kbd></span><span><strong>Enter Flow</strong><small>Equip a Flow in the Flows tab. Activate at 20% or more; duration is half the meter in seconds. Flow cannot be cancelled.</small></span></div><div class="control-row"><span><kbd>E</kbd></span><span><strong>Awaken your full potential</strong><small>Charges in 100 seconds. Some styles need possession.</small></span></div></div><p class="help-detail"><b>Pick your shooting spot.</b> Close, well-aimed shots are stronger chances. Normal and Ultra shots can still be saved. Earned instant-goal specials are the exceptions. Very distant shots and shots toward your own goal are unlikely to score.<br><b>Play the rebound.</b> The ball stays in play and bounces off the walls. Max-power shots and goalkeeper throws travel through the air. Dribble into a tackle to stun your rival. Teammate passing abilities require a team mode; trying them in 1v1 never spends their cooldown. Replays show up to the last 25 seconds, including cinematics, at 2× speed. Press R to vote to skip; all human players must agree. Bots agree automatically. After online matches, everyone can choose Rematch in the same room.<br><b>On touch screens:</b> use the direction pad and action buttons. Drag on the pitch to aim.</p>${reportProblemControl()}<button class="button primary full-button" data-action="close-modal">Got it. Game on. ${icon('arrow')}</button>`, true);
+  openModal(`<span class="modal-eyebrow">THE BASICS / A LITTLE KNOW-HOW</span><h2 class="modal-title" id="modal-title">LET YOUR FEET<br>DO THE TALKING.</h2><p class="modal-description">First to the ball. Last to give up. Outscore your opponent before the five-minute whistle.</p><div class="controls-grid"><div class="control-row"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span><strong>Move around the pitch</strong><small>Arrow keys work too. Carrying the ball slows you 20%.</small></span></div><div class="control-row"><span><kbd>⌖</kbd></span><span><strong>Aim with your mouse</strong><small>Point at the pitch to choose your shot direction. Optional Ctrl lock keeps the pointer in the game; Ctrl or Escape releases it. Long shots have more spread and can miss the goal.</small></span></div><div class="control-row"><span><kbd>CLICK</kbd></span><span><strong>Normal shot</strong><small>Hold the left mouse button or Shoot button to charge, then release. Power starts at 5 and rises by 36 each second, including fractional seconds. Only on-target shots that force a save or score add Ultrashot charge. Normal shots never spend it.</small></span></div><div class="control-row"><span><kbd>F</kbd></span><span><strong>Ultrashot · 3 on-target shots</strong><small>When all 3 soccer balls are filled, hold F or the Ultrashot button, then release. This spends the charge on a Curve Shot or Quick Shot. An empty attempt adds no charge.</small></span></div><div class="control-row"><span><kbd>C</kbd></span><span><strong>Tackle or dribble</strong><small>Off-ball: slide to steal. On-ball: evade a tackle. Dribble recovers in ${ACTION_COOLDOWNS.dribble}s; tackle takes ${ACTION_COOLDOWNS.tackle}s.</small></span></div><div class="control-row"><span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd></span><span><strong>Character abilities</strong><small>Unlock a character to bring their moves to the pitch. Emperor’s chemical reaction moves to key 5 during awakening.</small></span></div><div class="control-row"><span><kbd>Q</kbd></span><span><strong>Pass to your teammate</strong><small>Use Q in team modes. Passing does not charge Ultrashot. Ground passes can be intercepted.</small></span></div><div class="control-row"><span><kbd>X</kbd></span><span><strong>Enter Flow</strong><small>Equip a Flow in the Flows tab. Activate at 20% or more; duration is half the meter in seconds. Flow cannot be cancelled.</small></span></div><div class="control-row"><span><kbd>E</kbd></span><span><strong>Awaken your full potential</strong><small>Charges in 100 seconds. Some styles need possession.</small></span></div></div><p class="help-detail"><b>Pick your shooting spot.</b> Close, well-aimed shots are stronger chances. Normal and Ultra shots can still be saved. Earned instant-goal specials are the exceptions. Very distant shots and shots toward your own goal are unlikely to score.<br><b>Play the rebound.</b> The ball stays in play and bounces off the walls. Max-power shots and goalkeeper throws travel through the air. Dribble into a tackle to stun your rival. Teammate passing abilities require a team mode; trying them in 1v1 never spends their cooldown. Replays start three seconds before the shot and play at normal speed. Press R to vote to skip; all human players must agree. Bots agree automatically. After online matches, everyone can choose Rematch in the same room.<br><b>On touch screens:</b> use the direction pad and action buttons. Drag on the pitch to aim.</p>${reportProblemControl()}<button class="button primary full-button" data-action="close-modal">Got it. Game on. ${icon('arrow')}</button>`, true);
 }
 function pixelLinkControl(){return `${usingAccount?'<button class="button outline full-button" data-action="account-logout">Log out</button>':''}<button class="button outline full-button" data-action="pixel-link">Link account to Pixel Pulse <small>Highly recommended</small></button><p class="modal-footnote">${usingAccount?'Connected through Pixel Pulse. Your account progress stays with this account.':'Rematch uses Pixel Pulse accounts. Device progress stays separate; linking never imports it automatically.'}</p>`;}
 function profileModal() {
@@ -320,7 +336,7 @@ async function startQueue(format) {
   closeOnline(); queueFormat = format;
   openModal(`<span class="modal-eyebrow">ONLINE / MATCHMAKING</span><h2 class="modal-title" id="modal-title">FINDING YOUR<br>${format === 'standard-1v1' ? 'RIVAL.' : 'TEAM.'}</h2><p class="modal-description">${GAME_FORMATS[format].name} · Waiting for ${GAME_FORMATS[format].humans} real players. The match starts automatically when everyone connects.</p><div id="online-panel"><p class="queue-search"><span class="live-dot"></span>Searching for players…</p></div><div id="room-lobby" class="room-lobby" aria-live="polite"></div><div class="room-status" id="room-status" role="status"></div><button class="button outline full-button" data-action="cancel-queue">Cancel search ${icon('close')}</button>`);
   const session = newOnlineSession();
-  try { await session.queue(profile.name, profile.equipped, format); }
+  try { await session.queue(profile.name, equippedStyle(), format); }
   catch (error) {
     if (online !== session || currentScreen === 'game') return;
     pendingOnline = false;
@@ -336,7 +352,7 @@ function newOnlineSession() {
   closeOnline();
   pendingOnline = true;
   const session = new OnlineSession({
-    deferStateDecoding: true,
+    deferStateDecoding: true,preparePractice:preparePracticeRoom,verifyPractice:verifyPracticeRoom,
     onStatus(status) {
       if (online !== session) return;
       if (queueFormat && currentScreen !== 'game' && !['queue', 'connected', 'error'].includes(status.type)) return;
@@ -385,7 +401,7 @@ async function createRoom() {
   const button = $('#create-room-button'); if (button) { button.disabled = true; button.innerHTML = 'Opening your room…'; }
   const session = newOnlineSession(); setRoomStatus('Connecting to the room service…');
   try {
-    const code = await session.create(profile.name, profile.equipped, 'custom', { ...customConfig, slots: [...customConfig.slots] });
+    const code = await session.create(profile.name, equippedStyle(), 'custom', { ...customConfig, slots: [...customConfig.slots] });
     if (online !== session || currentScreen === 'game') return;
     $('#online-panel').innerHTML = `<span class="field-label">YOUR ROOM CODE</span><div class="room-code" id="created-room-code">${esc(code)}</div><div class="online-actions"><button class="button outline" data-action="copy-room" data-code="${esc(code)}">Copy code ${icon('check')}</button><button class="button outline" data-action="cancel-room">Cancel room ${icon('close')}</button></div>`;
     if (roomLobby) renderRoomLobby(roomLobby);
@@ -401,7 +417,7 @@ async function joinRoom(code) {
   const button = $('#join-room-button'); if (button) { button.disabled = true; button.innerHTML = 'Finding your rival…'; }
   const session = newOnlineSession(); setRoomStatus('Connecting to your rival’s room…');
   try {
-    await session.join(code, profile.name, profile.equipped);
+    await session.join(code, profile.name, equippedStyle());
     if (online === session && currentScreen !== 'game') {
       $('#online-panel').innerHTML = `<span class="field-label">YOU JOINED ROOM</span><div class="room-code" id="joined-room-code">${esc(session.roomCode || code)}</div><p class="modal-description">Waiting for everyone to join. The match starts automatically.</p><button class="button outline full-button" data-action="cancel-room">Leave room ${icon('close')}</button>`;
       if (roomLobby) renderRoomLobby(roomLobby);
@@ -457,13 +473,14 @@ async function startMatch(mode = 'bot', connection = null) {
   showScreen('game');
   const format = connection?.gameFormat || (mode === 'bot' ? offlineFormat : 'standard-1v1');
   const rule=rulesFor(format,connection?.settings||{});
-  const kit=mode==='bot'&&!connection&&usingAccount&&practiceEquipped&&['bot-standard','bot-2v2','bot-3v3'].includes(format)?privatePractice:null;
-  const matchStyle=kit?.id||profile.equipped;
+  const kit=connection?.practiceKit||(mode==='bot'&&usingAccount&&practiceEquipped?privatePractice:null);
+  const practiceSeat=kit?(connection?.practiceAdmission?.seat??localPlayerId):null;
+  const matchStyle=practiceSeat===localPlayerId?kit.id:profile.equipped;
   const character=characterOf(matchStyle),remote=connection?.remoteProfile;
   if(potionPanel)potionPanel.hidden=true;
   $('#hud-character').textContent = character.name.toUpperCase(); $('#hud-name').textContent = profile.name;
   $('#hud-rarity').textContent = character.rarity.toUpperCase(); $('#hud-rarity').style.color = rarityColors[character.rarity]; $('#hud-rarity').style.background = `${rarityColors[character.rarity]}25`;
-  roundReceipt={id:crypto.randomUUID(),character:['raw','penalties','penalty-practice'].includes(rule.variant)?'none':matchStyle,format,settled:false,account:usingAccount};
+  roundReceipt={id:crypto.randomUUID(),character:practiceSeat!==localPlayerId&&['raw','penalties','penalty-practice'].includes(rule.variant)?'none':matchStyle,format,settled:false,account:usingAccount};
 
   const teamMatch = connection?.players ? connection.players.filter(player => player.team === localTeam).length > 1 : rule.size>1;
   $('#blue-name').textContent = localTeam === 0 ? teamMatch ? 'YOUR TEAM' : 'YOU' : 'RIVALS'; $('#red-name').textContent = localTeam === 1 ? teamMatch ? 'YOUR TEAM' : 'YOU' : mode === 'bot' || format === 'bot-team' ? 'RIVAL AI' : 'RIVALS';
@@ -472,7 +489,7 @@ async function startMatch(mode = 'bot', connection = null) {
   $('#awakening-status').hidden = true; $('#awakening-announcement').hidden = true;
   const seed=connection?.seed||crypto.randomUUID().replaceAll('-','');
   game = new Game($('#game-canvas'), {
-    mode,seed,practiceKit:kit,cosmetics:profile.cosmetics,career:profile.career,recordAudit:mode!=='guest',dlsi:selectedVariants(profile,matchStyle),flow:profile.flow, gameFormat: format, players: connection?.players, settings: connection?.settings, character: matchStyle, username: profile.name, localTeam, localPlayerId,
+    mode,seed,practiceKit:kit,practiceSeat,cosmetics:profile.cosmetics,career:profile.career,recordAudit:mode!=='guest',dlsi:selectedVariants(profile,matchStyle),flow:profile.flow, gameFormat: format, players: connection?.players, settings: connection?.settings, character: matchStyle, username: profile.name, localTeam, localPlayerId,
     opponentCharacter: remote?.character,botCharacters:offlineBots,
     opponentUsername: remote?.username || 'RIVAL AI',
     onState: updateHUD,
@@ -480,7 +497,7 @@ async function startMatch(mode = 'bot', connection = null) {
     onEvent(event) { if (['kick', 'goal', 'save','dlsi-shot','dlsi-typing','dlsi-hum','crow-chirp'].includes(event.type)) sound(event.type); },
     onEnd: matchEnded,
   });
-  if(usingAccount){try{const players=game.state.players.map(p=>({id:p.id,team:p.team,character:p.character,name:p.name,isBot:p.isBot,dlsi:p.dlsi,flow:p.flow,cosmetics:p.cosmetics}));await gameAccount.mutate('start',{matchId:roundReceipt.id,engine:game.engineVersion,format,settings:connection?.settings||{},character:roundReceipt.character,seed,players,localPlayerId});}catch(e){toast(e.message);showScreen('home');return;}}
+  if(usingAccount){try{const players=game.state.players.map(p=>({id:p.id,team:p.team,character:p.character,name:p.name,isBot:p.isBot,dlsi:p.dlsi,flow:p.flow,cosmetics:p.cosmetics}));await gameAccount.mutate('start',{matchId:roundReceipt.id,engine:game.engineVersion,format,settings:connection?.settings||{},character:roundReceipt.character,seed,players,localPlayerId,...(connection?.practiceAdmission?{practiceAdmission:connection.practiceAdmission}:{})});}catch(e){toast(e.message);showScreen('home');return;}}
   game.start(); $('#game-canvas').focus(); updateHUD(game.getState());
 }
 
@@ -586,7 +603,7 @@ function updateHUD(state) {
 }
 function updatePotionPanel(){
   const kit=game?.practiceKit;
-  const choosing=kit?.choiceOpen(game);
+  const choosing=kit?.choiceOpen(game)&&game.state.cutscene?.choreography?.actorId===localPlayerId;
   if(!choosing){if(potionPanel)potionPanel.hidden=true;return;}
   if(!potionPanel){
     potionPanel=document.createElement('div');
@@ -769,7 +786,7 @@ void gameAccount.refresh();window.addEventListener('rematch-account-changed',()=
 
 renderModes();
 
-function showUpdateLog(){openModal(`<span class="modal-eyebrow">REMATCH RUSH / UPDATE LOG</span><h2 class="modal-title" id="modal-title">PRODIGY DUO &amp; THE CHAMELEON</h2><div class="release-notes"><h3>Chameleon, awakenings and XP</h3><p>Try Me blocks a steal and keeps possession through Time Stop. Each character has a distinct awakening effect. Goal credit follows the goal line and own goals do not award personal scoring credit.</p><p>Earn 2 XP per second with team possession, 1 with a loose ball or either goalkeeper, and 0 during opposing possession. Goals still earn 100 XP and assists earn 50. Lucky Spins unlock at level 15.</p></div><div class="release-notes"><h3>Previous updates</h3><p>Malicia and Raven join the roster. New rabona, roulette, knuckle-shot and curve-shot animations join character-specific awakening scenes. Matchmaking now recovers stalled handshakes. Twenty collectible Flows activate with X at 20% charge. XP is saved once when your match settles. Replays and celebrations do not add time XP.</p></div><div class="release-notes"><h3>Football & presentation</h3><p>36 power per second · three times faster charging. Equal-power backward kicks. Cleaner light grass and larger controls below the field. Faster travel, shorter stuns, improved keeper throws and wide back-pass clearances.</p><h3>Matches & replays</h3><p>3v3, Raw Skill, penalties and configurable teams. Unambiguous room codes. Last 25 seconds at 2×, including cinematic moves. All players press R to skip. Tied matches enter golden-goal overtime.</p><h3>DLSI improvements</h3><p>One-second Ginga inputs. Street Dribbling Style beats defenders in live play before its knuckleball; Goal In Time has a new flow cinematic and protected charge. Supersonic’s first quest unlocks moves 1 and 2. Shared global standings show saved account points; device points remain separate.</p><h3>Your playing style</h3><p>Spin for styles, complete character quests and unlock optional Destruction League moves. Stage I lasts two weeks; the lowest five characters leave the league leaderboard after the stage.</p></div><button class="button primary full-button" data-action="close-modal">Back to the pitch</button>`,true);}
+function showUpdateLog(){openModal(`<span class="modal-eyebrow">REMATCH RUSH / UPDATE LOG</span><h2 class="modal-title" id="modal-title">PRODIGY DUO &amp; THE CHAMELEON</h2><div class="release-notes"><h3>Chameleon, awakenings and XP</h3><p>Try Me blocks a steal and keeps possession through Time Stop. Each character has a distinct awakening effect. Goal credit follows the goal line and own goals do not award personal scoring credit.</p><p>Earn 2 XP per second with team possession, 1 with a loose ball or either goalkeeper, and 0 during opposing possession. Goals still earn 100 XP and assists earn 50. Lucky Spins unlock at level 15.</p></div><div class="release-notes"><h3>Previous updates</h3><p>Malicia and Raven join the roster. New rabona, roulette, knuckle-shot and curve-shot animations join character-specific awakening scenes. Matchmaking now recovers stalled handshakes. Twenty collectible Flows activate with X at 20% charge. XP is saved once when your match settles. Replays and celebrations do not add time XP.</p></div><div class="release-notes"><h3>Football & presentation</h3><p>36 power per second · three times faster charging. Equal-power backward kicks. Cleaner light grass and larger controls below the field. Faster travel, shorter stuns, improved keeper throws and wide back-pass clearances.</p><h3>Matches & replays</h3><p>3v3, Raw Skill, penalties and configurable teams. Unambiguous room codes. Three seconds before the shot and the full shot at normal speed. All players press R to skip. Tied matches enter golden-goal overtime.</p><h3>DLSI improvements</h3><p>One-second Ginga inputs. Street Dribbling Style beats defenders in live play before its knuckleball; Goal In Time has a new flow cinematic and protected charge. Supersonic’s first quest unlocks moves 1 and 2. Shared global standings show saved account points; device points remain separate.</p><h3>Your playing style</h3><p>Spin for styles, complete character quests and unlock optional Destruction League moves. Stage I lasts two weeks; the lowest five characters leave the league leaderboard after the stage.</p></div><button class="button primary full-button" data-action="close-modal">Back to the pitch</button>`,true);}
 
 function variantPanel(character){
  const quests=moveQuests(character.id);if(!quests.length)return '';

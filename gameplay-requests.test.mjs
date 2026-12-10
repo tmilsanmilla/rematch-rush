@@ -20,7 +20,7 @@ for(const team of [0,1]){
  });
  test(`weak half-field shots require physical saves rather than a finishing roll, team${team}`,()=>{
   for(const roll of [0,.999]){
-   const g=match({localTeam:team}),p=g.localPlayer(),keeper=g.state.keepers[1-team];Object.assign(p,{x:600,y:350,aim:{x:team?70:1130,y:350}});receive(g,p);Object.assign(g.opponent(p),{y:580,stun:100});
+   const g=match({localTeam:team,keeperRandom:()=>0}),p=g.localPlayer(),keeper=g.state.keepers[1-team];Object.assign(p,{x:600,y:350,aim:{x:team?70:1130,y:350}});receive(g,p);Object.assign(g.opponent(p),{y:580,stun:100});
    g.kick(p,10,{angle:team?Math.PI:0});g.state.ball.finish.roll=roll;advance(g,1.6);
    assert.equal(g.state.ball.owner,keeper.id);assert.equal(g.state.score[team],0);assert.equal(p.ultraCharge,1);
    g.keeperCatch(keeper);assert.equal(p.ultraCharge,1);
@@ -81,7 +81,7 @@ test('bots vary their support lanes when either keeper holds the ball',()=>{
 });
 
 
-test('last25 seconds are selected by the replay clock even when active match time differs',()=>{
+test('the replay lead uses the replay clock even when the match clock is paused',()=>{
  const g=match(),p=receive(g);g.state.elapsed=20;g.replayClock=40;const frame=g.captureFrame();g.history=[{...frame,at:10},{...frame,at:16},{...frame,at:30},{...frame,at:39}];g.goal(0);
- assert.equal(g.goalReplay[0].at,16);assert.equal(g.goalReplay.at(-1).at,40);assert.equal(g.state.replayDuration,12);assert.equal(g.state.elapsed,20);
+ assert.equal(g.goalReplay[0].at,30);assert.equal(g.state.replayStart,37);assert.equal(g.goalReplay.at(-1).at,40);assert.equal(g.state.replayDuration,3);assert.equal(g.state.elapsed,20);
 });

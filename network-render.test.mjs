@@ -61,11 +61,11 @@ test('presentation never blends a kickoff reset, teleport, possession transfer o
 
 test('guest replay animation advances every display frame between network updates',t=>{
   let now=1000;t.mock.method(performance,'now',()=>now);
-  const state=snapshot();state.phase='replay';state.replayDuration=4;state.phaseTime=4;
+  const state=snapshot();state.phase='replay';state.replayDuration=1;state.phaseTime=1;
   state.replay=[{...state,at:0,players:[{...state.players[0],x:100}]},{...state,at:1,players:[{...state.players[0],x:500}]}];
   const game=new Game(null,{mode:'guest'});game.importState(state);
   const xs=[0,16,32,48].map(offset=>game.replayView(game.guestView(now+offset)).players[0].x);
-  assert.ok(xs.every((x,i)=>i===0||x>xs[i-1]));assert.equal(game.state.phaseTime,4);
+  assert.ok(xs.every((x,i)=>i===0||x>xs[i-1]));assert.equal(game.state.phaseTime,1);
 });
 
 test('sustained slow rendering reduces only local pixels, with a stable floor and unchanged game clock',t=>{
@@ -89,6 +89,6 @@ test('slow display delivery also lowers pixels, while hidden-tab throttling neve
   assert.equal(game.renderQuality,.5);
 });
 
-test('replay uses the recorded25-second window at exactly2x',()=>{
- for(const duration of [.2,1,5]){const game=new Game(null,{mode:'online'});game.state.kickoff=null;game.replayClock=20;const frame=game.captureFrame();game.history=[{...frame,at:0},{...frame,at:17},{...frame,at:18},{...frame,at:19}];game.replayClock+=duration;game.goal(0);near(game.state.replayDuration,(20+duration)/2);assert.equal(game.goalReplay[0].at,0);assert.equal(game.goalReplay.at(-1).at,20+duration);}
+test('replay holds the three-second lead and plays the full flight at normal speed',()=>{
+ for(const duration of [.2,1,5]){const game=new Game(null,{mode:'online'});game.state.kickoff=null;game.replayClock=20;const frame=game.captureFrame();game.history=[{...frame,at:0},{...frame,at:17},{...frame,at:18},{...frame,at:19}];game.startShotReplay();game.replayClock+=duration;game.goal(0);near(game.state.replayDuration,3+duration);assert.equal(game.state.replayStart,17);assert.equal(game.goalReplay.at(-1).at,20+duration);}
 });

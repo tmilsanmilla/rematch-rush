@@ -122,6 +122,7 @@ test('normal shots and earned explicit Ultras retain moving charge and release d
     assert.equal(game.inputs[p.id].ultraShot, ultraCharge === 3);
     assert.ok(Object.values(game.inputs[p.id].keys).some(Boolean), 'the bot keeps moving while charging');
     Object.assign(p, { charging: true, charge: 30 });
+    game.state.elapsed+=.25;
     updateBotPlayer(game, p, .01);
     assert.deepEqual(game.pending[p.id].at(-1), ['shoot', ultraCharge === 3]);
     assert.equal(game.inputs[p.id].shootHeld, false);

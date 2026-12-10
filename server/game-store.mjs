@@ -50,6 +50,22 @@ export function createGameStore(config,{history,PoolClass,privatePracticeOwner}=
    saveProfile:async(id,p)=>{const n=normaliseProgress(p),{money,...progress}=n;const wallet=splitGameMoney(money);progress._moneyCents=wallet.cents;await c.query('INSERT INTO rematch_game.profiles(account_id,money,progress) VALUES($1,$2,$3::jsonb) ON CONFLICT(account_id) DO UPDATE SET money=EXCLUDED.money,progress=EXCLUDED.progress,updated_at=clock_timestamp()',[id,wallet.whole,JSON.stringify(progress)]);},
    operation:async id=>{const r=(await c.query('SELECT account_id AS actor,input_digest AS digest,result FROM rematch_game.operations WHERE id=$1',[id])).rows[0];return r;},
    saveOperation:async o=>{await c.query('INSERT INTO rematch_game.operations(id,account_id,kind,input_digest,result) VALUES($1,$2,$3,$4,$5::jsonb)',[o.id,o.actor,o.kind,o.digest,JSON.stringify(o.result)]);},
+   savePracticeTicket:async({id,hash,room,peer,seed})=>{
+    await c.query("INSERT INTO rematch_game.profiles(account_id,money,progress) VALUES($1,0,'{}') ON CONFLICT(account_id) DO NOTHING",[actor]);
+    await c.query("INSERT INTO rematch_game.operations(id,account_id,kind,input_digest,result) VALUES($1,$2,'practice-ticket',$3,$4::jsonb)",
+     [id,actor,hash,JSON.stringify({room,peer,seed,session:tokenHash})]);
+   },
+   practiceTicket:async({id,hash,room,peer,seed})=>{
+    const row=(await c.query(`SELECT s.account_id,s.issuer,s.subject FROM rematch_game.operations o
+      JOIN rematch_pixel.sessions s ON s.token_hash=o.result->>'session' AND s.account_id=o.account_id
+      JOIN rematch_pixel.bindings b ON b.issuer=s.issuer AND b.subject=s.subject AND b.account_id=s.account_id
+      WHERE o.id=$1 AND o.input_digest=$2 AND o.kind='practice-ticket' AND o.result->>'room'=$3 AND o.result->>'peer'=$4
+      AND o.result->>'seed'=$5 AND o.created_at+interval '5 minutes'>clock_timestamp() AND s.revoked_at IS NULL
+      AND s.expires_at>clock_timestamp() AND s.signed_epoch=b.floor_epoch
+      AND NOT EXISTS(SELECT 1 FROM rematch_game.bans ban WHERE ban.account_id=s.account_id AND ban.active
+       AND (ban.until_at IS NULL OR ban.until_at>clock_timestamp())) FOR SHARE OF s,b`,[id,hash,room,peer,seed])).rows[0];
+    return ownsPrivatePractice(row,privatePracticeOwner)?row.account_id:null;
+   },
    abandonActive:async id=>{await c.query("UPDATE rematch_game.matches SET state='abandoned',finished_at=clock_timestamp() WHERE account_id=$1 AND state='active'",[id]);},
    startMatch:async m=>{await c.query('INSERT INTO rematch_game.matches(id,account_id,format,settings,character_id) VALUES($1,$2,$3,$4::jsonb,$5)',[m.id,m.actor,m.format,JSON.stringify(m.settings),m.character]);},
    match:async id=>{const r=(await c.query('SELECT id,account_id AS actor,format,character_id AS character,settings,started_at,state FROM rematch_game.matches WHERE id=$1 FOR UPDATE',[id])).rows[0];return r?{...r,startedAt:date(r.started_at)}:null;},
@@ -70,5 +86,5 @@ export function createGameStore(config,{history,PoolClass,privatePracticeOwner}=
   };
   const result=await work(tx);await c.query('SET CONSTRAINTS ALL IMMEDIATE');if(!anonymous)await live();const finalNow=date((await c.query('SELECT clock_timestamp() AS now')).rows[0].now);if(!anonymous){const end=(await live()).expires_at;const fence=date((await c.query('SELECT clock_timestamp() AS now')).rows[0].now);if(fence>=date(end)||date(end)>fence+300000)throw Object.assign(new Error('Your Rematch session ended.'),{status:401});}commitSent=true;await c.query('COMMIT');began=false;return result;
  }catch(e){if(began)try{await c.query('ROLLBACK');}catch{}if(commitSent)throw Object.assign(new Error('Could not confirm this operation. Retry the same operation ID.'),{status:503,uncertain:true});throw e;}finally{c?.release();}}
- return {transaction:(hash,work)=>operation(hash,work),leaderboard:()=>operation(null,tx=>tx.leaderboard(),true),close:()=>pool.end()};
+ return {transaction:(hash,work)=>operation(hash,work),readPracticeTicket:proof=>operation(null,tx=>tx.practiceTicket(proof),true),leaderboard:()=>operation(null,tx=>tx.leaderboard(),true),close:()=>pool.end()};
 }

@@ -1,6 +1,6 @@
 // Served as a self-contained module only to the entitled account.
 const ID = 'cutter';
-const ENGINE = 'private-practice-20261206';
+const ENGINE = 'private-cutter-20261210';
 const COLOR = '#ff576b';
 const PI2 = Math.PI * 2;
 const FIELD = {left:70, right:1130, top:79, bottom:621, middle:350};
@@ -16,17 +16,18 @@ const reject = (game,message) => { game.notify(message); return false; };
 const move = (name,cooldown,description,extra={}) => Object.freeze({name,cooldown,description,...extra});
 
 const respect = move('Earned Respect',18,'Move while charging a normal shot. A successful steal triggers a counter scene, returns possession and puts the thief on the floor for 3 seconds.');
-const clearance = move('Cutter Clearance',45,'Slide into the opposing carrier. Take the ball through their invulnerability and clear it upfield. A dribble puts you on the floor for 2 seconds.');
+const clearance = move('Cutter Clearance',45,'Slide into the opposing carrier. Slide an extra tenth of the field, take the ball through dribbles or invulnerability, then clear it upfield.');
 const through = move('Cutter Through',45,'Dash forward, back and forward again. Pass if you have a teammate. When that teammate receives the pass, Chemist Cutter is available for 2 seconds.');
 const chemist = move('Chemist Cutter',45,'Mix for 3 seconds, then choose Blindness, Ultraspeed or Stun within 3 seconds. You get the ball back. Goalkeepers are unaffected.',{followup:true});
 const slicing = move('Slicing Shot',25,'Dash a third of the way to goal, spin twice and release a slightly curved 75-power shot. Its protection also blocks Cutter Clearance.');
+const claim = move('Slicing Retrieval',25,'On a loose ball, wait one second, then teleport to it and take possession.');
 const dance = move('Cutter Dance',0,'Hold the ball for 10 continuous seconds during awakening, then use from the attacking half to score. Once per awakening.',{once:true});
 const scissor = move('Scissor Flick',18,'Dash a third of the way to goal, fake a shot, then dash away from the nearest opponent. They fall for 2 seconds if they attempt a steal.');
 const velocity = move('Velocity Bullet',39,'Cut halfway to goal, cross both sides, return to the center and blink to the goal line and back. Shoot at 75 power before or after the blink, or finish with five illusions.');
 
 const definition = Object.freeze({
  id:ID,name:'Cutter',rarity:'admin',color:COLOR,tip:'Skill earns respect.',
- description:'A private ADMIN style for solo bot matches.',
+ description:'A private ADMIN style.',
  skills:Object.freeze([respect,through,slicing]),
  awakening:Object.freeze({name:'Cut Time',duration:58,requires:'any',description:'Hold possession to unlock Cutter Dance. Scissor Flick and Velocity Bullet replace the other moves.'}),
 });
@@ -34,7 +35,7 @@ const definition = Object.freeze({
 function skills(player, awakened, hasBall) {
  const s = player.privatePractice;
  if (awakened) return [{...dance,used:!!s?.danceUsed,wait:Math.max(0,10-(s?.possession||0))},scissor,velocity];
- return [respect,s?.followup > 0 ? chemist : hasBall ? through : clearance,slicing];
+ return [respect,s?.followup > 0 ? chemist : hasBall ? through : clearance,hasBall ? slicing : claim];
 }
 
 function cut(game,player,kind,seconds,lines,done,target) {
@@ -52,7 +53,7 @@ function down(player,seconds) {
 function blockTake(game,attacker,carrier) {
  if (!carrier || attacker.team === carrier.team) return false;
  const s = carrier.privatePractice;
- if (s?.route?.kind === 'slicing' || onGoalLine(carrier)) return true;
+ if (s?.route?.kind === 'slicing' || onGoalLine(carrier) || s?.respect&&typeof attacker.id==='string') return true;
  if (s?.route?.kind === 'scissor') {
   if (!attacker.keeper && typeof attacker.id !== 'string') down(attacker,2);
   return true;
@@ -160,7 +161,13 @@ function activate(game,p,slot) {
   const angle = Math.atan2(p.aim.y-p.y,p.aim.x-p.x);
   const forward = Math.cos(angle), sideways = Math.sin(angle);
   s.clearance = true;
-  startDash(game,p,forward,sideways,132,.33);
+  startDash(game,p,forward,sideways,132+fieldWidth/10,.33);
+  return true;
+ }
+ if (!p.awakened && slot===2 && !hasBall) {
+  if (game.state.ball.owner!==null) return reject(game,'Slicing Retrieval needs a loose ball.');
+  p.cooldowns[slot]=25;
+  s.route={kind:'claim',left:1};
   return true;
  }
  if (!hasBall) return reject(game,'Get the ball to use this move.');
@@ -191,6 +198,19 @@ function finishRoute(p,s) {
 }
 
 function tickRoute(game,p,s,route,dt) {
+ if(route.kind==='claim'){
+  if(p.stun>0||p.practiceDown>0){finishRoute(p,s);return;}
+  route.left-=dt;
+  if(route.left>1e-9)return;
+  const ball=game.state.ball;
+  if(ball.owner===null&&!ball.gyro&&!ball.unstoppableAir&&
+     (!game.state.kickoff||game.state.kickoff.team===p.team)){
+   const target={x:clamp(ball.x,FIELD.left+14,FIELD.right-14),y:clamp(ball.y,FIELD.top,FIELD.bottom)};
+   if(game.setOwner(p))Object.assign(p,target);
+  }
+  finishRoute(p,s);
+  return;
+ }
  if ((!game.hasBall(p) && !route.fired) || p.stun>0 || p.practiceDown>0) {
   p.motion = null;
   finishRoute(p,s);
@@ -282,7 +302,7 @@ function tick(game,p,dt) {
   else {
    p.shotWindup=null;
    s.respect=false;
-   game.kick(p,5+wind.duration*game.shotChargePerSecond,{manual:true});
+   game.kick(p,5+wind.duration*game.shotChargePerSecond,{manual:true,exactPower:true});
   }
  }
  if(s.clearance) {
@@ -290,8 +310,7 @@ function tick(game,p,dt) {
   if (rival && rival.team!==p.team && distance(p,rival)<42 && !p.stun && !p.practiceDown) {
    s.clearance=false;
    p.motion=null;
-   if(rival.dribble>0) down(p,2);
-   else if(game.setOwner(p,{clearance:true})) {
+   if(game.setOwner(p,{clearance:true})) {
     const angle=(p.team?Math.PI:0)+(game.random()-.5)*1.45;
     game.kick(p,50,{angle,air:true,color:COLOR});
    }

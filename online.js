@@ -3,7 +3,7 @@ import {cosmeticLoadout} from './cosmetics.js?v=2';
 import {FLOW_IDS} from './flow.js?v=4';
 import { MATCH_RULES, ONLINE_FORMATS, ROOM_ALPHABET, validRoomCode, normalizeRoomConfig, humanSlots, playerSlots, rulesFor } from './match-rules.js?v=2';
 export { normalizeRoomConfig } from './match-rules.js?v=2';
-import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=9';
+import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=10';
 
 /**
  * Host-authoritative one- and two-player teams over PeerJS 1.5.5 / WebRTC.
@@ -11,7 +11,8 @@ import { selectBotCharacter, balanceBotCharacters } from './bot-brain.js?v=9';
  * https://peerjs.com/client/api/peer and https://peerjs.com/server/cloud
  * Direct connections can fail on restrictive networks without a TURN relay.
  */
-const PROTOCOL = 'rematch-rush-v11';
+const PROTOCOL = 'rematch-rush-v12';
+const PRIVATE_STYLE='cutter';
 const PREFIX = `${PROTOCOL}-`;
 const ALPHABET = ROOM_ALPHABET;
 const CREATE_ATTEMPTS = 6;
@@ -311,11 +312,11 @@ class MatchmakingQueue {
 }
 
 export class OnlineSession {
-  constructor({ onStatus, onConnected, onLobby, onInput, onState, deferStateDecoding = false, onDisconnect, onRematchStatus, onRematchReady } = {}) {
+  constructor({ onStatus, onConnected, onLobby, onInput, onState, deferStateDecoding = false, onDisconnect, onRematchStatus, onRematchReady, preparePractice, verifyPractice } = {}) {
     Object.assign(this, {
       onStatus: onStatus || (() => {}), onConnected: onConnected || (() => {}),
       onLobby: onLobby || (() => {}), onInput: onInput || (() => {}),
-      deferStateDecoding, onState: onState || (() => {}), onDisconnect: onDisconnect || (() => {}),
+      preparePractice, verifyPractice, deferStateDecoding, onState: onState || (() => {}), onDisconnect: onDisconnect || (() => {}),
       onRematchStatus: onRematchStatus || (() => {}), onRematchReady: onRematchReady || (() => {}),
       role: null, localTeam: null, localPlayerId: null, gameFormat: 'standard-1v1',
       remoteProfile: null, roomCode: null, connected: false, roundId: 1,
@@ -341,6 +342,13 @@ export class OnlineSession {
         try {
           await this._openPeer(`${PREFIX}${code.toLowerCase()}`, generation);
           this._assertCurrent(generation);
+          if(this.localProfile.character===PRIVATE_STYLE){
+            this.practicePending=true;
+            const proof=await this._preparePrivateSeat(this.peer.id,this.matchSeed,generation);
+            this.practiceAdmission={room:this.roomCode,peer:this.peer.id,seed:this.matchSeed,ticket:proof.ticket,seat:0};
+            this.practiceKit=proof.kit;
+            this.practicePending=false;
+          }
           this._publishLobby();
           return this.roomCode;
         } catch (error) {
@@ -405,6 +413,13 @@ export class OnlineSession {
       if (!this._closed && this._queueToken === token) this._fail(peerError(error));
       throw peerError(error);
     }
+  }
+
+  async _preparePrivateSeat(peer,seed,generation) {
+    const proof=await this.preparePractice?.({room:this.roomCode,peer,seed});
+    this._assertCurrent(generation);
+    if(typeof proof?.ticket!=='string'||proof.kit?.id!==PRIVATE_STYLE)throw new Error('Cutter access could not be verified. Sign in and try again.');
+    return proof;
   }
 
   sendInput(input) {
@@ -484,6 +499,7 @@ export class OnlineSession {
     this.role = role;
     this.gameFormat = gameFormat;
     this._balancedRoster = false;
+    this.practiceAdmission=null; this.practiceKit=null; this.practicePending=role==='host'&&character===PRIVATE_STYLE;
     this.roomConfig = config;
     this.settings = { duration: rulesFor(gameFormat,config||{}).duration, scoreLimit: config?.scoreLimit ?? 0, ...(config?.variant?{variant:config.variant}:{}) };
     if (!keepQueue) this.entryMode = 'room';
@@ -604,7 +620,8 @@ export class OnlineSession {
       if (!current()) return;
       record.lastReceived = Date.now();
       this._ensureHeartbeat();
-      if (this.role === 'guest') this._sendTo(connection, { type: 'hello', profile: this.localProfile, queueToken: this._queueAdmissionToken, stateAcks: true });
+      if(this.role==='host'){this._sendTo(connection,{type:'room-seed',seed:this.matchSeed});return;}
+      if(this.localProfile.character!==PRIVATE_STYLE)this._sendTo(connection,{type:'hello',profile:this.localProfile,queueToken:this._queueAdmissionToken,stateAcks:true});
     });
     connection.on('data', data => { if (current()) this._receive(data, connection); });
     connection.on('close', () => { if (current()) this._dropConnection(connection, new Error('A player disconnected. Create or join a new room to play again.')); });
@@ -621,14 +638,44 @@ export class OnlineSession {
     }
     if (data.type === 'ping') { this._sendTo(connection, { type: 'pong' }); return; }
     if (data.type === 'pong') return;
+    if(data.type==='room-seed'&&this.role==='guest'&&!this.connected&&this.localProfile.character===PRIVATE_STYLE){
+      if(record.requestedPractice||!/^[a-f0-9]{32}$/.test(data.seed||''))return;
+      record.requestedPractice=true;
+      void this._preparePrivateSeat(this.peer.id,data.seed,this._generation).then(proof=>{
+        if(this._connections.get(connection)===record)this._sendTo(connection,{type:'hello',profile:this.localProfile,queueToken:this._queueAdmissionToken,stateAcks:true,practiceTicket:proof.ticket});
+      }).catch(error=>{if(this._connections.get(connection)===record)this._fail(error);});
+      return;
+    }
     if (data.type === 'hello' && this.role === 'host' && !this.connected && record.playerId === null && data.profile) {
       if (this._queueAdmissionToken && data.queueToken !== this._queueAdmissionToken) { this._rejectConnection(connection, 'This match is reserved for queued players.'); return; }
+      if(data.profile.character===PRIVATE_STYLE){
+        if(this.practiceAdmission||this.localProfile.character===PRIVATE_STYLE||!this.verifyPractice||typeof data.practiceTicket!=='string'||data.practiceTicket.length!==80){
+          this._rejectConnection(connection,'Cutter access could not be verified for this room.');return;
+        }
+        if(!record.practiceKit){
+          if(record.verifyingPractice)return;
+          record.verifyingPractice=true;
+          const proof={room:this.roomCode,peer:connection.peer,seed:this.matchSeed,ticket:data.practiceTicket};
+          void Promise.resolve(this.verifyPractice(proof)).then(kit=>{
+            if(this._connections.get(connection)!==record)return;
+            if(kit?.id!==PRIVATE_STYLE)throw new Error('Invalid private character');
+            record.practiceKit=kit;
+            record.practiceProof=proof;
+            this._receive(data,connection);
+          }).catch(()=>{if(this._connections.get(connection)===record)this._rejectConnection(connection,'Cutter access could not be verified for this room.');});
+          return;
+        }
+      }
       const playerId = humanSlots(this.gameFormat, this.roomConfig).find(id => !this.players.some(player => player.id === id));
       if (playerId === undefined) { this._rejectConnection(connection, 'This room is full.'); return; }
       record.playerId = playerId;
       record.stateAcks = data.stateAcks === true;
       record.profile = profile(data.profile.username, data.profile.character,data.profile.dlsi,data.profile.flow,data.profile.cosmetics,data.profile.career);
       clearTimeout(record.timer);
+      if(record.practiceKit){
+        this.practiceKit=record.practiceKit;
+        this.practiceAdmission={...record.practiceProof,seat:playerId};
+      }
       this.peers.set(playerId, connection);
       this.players.push({ id: playerId, team: playerId % 2, name: record.profile.username, character: record.profile.character,dlsi:record.profile.dlsi,flow:record.profile.flow,cosmetics:record.profile.cosmetics,career:record.profile.career, isBot: false });
       this.players.sort((a, b) => a.id - b.id);
@@ -646,7 +693,26 @@ export class OnlineSession {
       const pending = this._pendingJoin;
       this._pendingJoin = null;
       pending?.resolve(this.roomCode);
-      if (data.ready === true) this._markConnected();
+      if(data.ready===true&&this.players.some(p=>p.character===PRIVATE_STYLE)){
+        if(record.loadingPractice)return;
+        record.loadingPractice=true;
+        const proof=data.practiceAdmission;
+        const seat=this.players.find(p=>p.character===PRIVATE_STYLE);
+        const expectedPeer=seat.id===0?connection.peer:seat.id===this.localPlayerId?this.peer.id:null;
+        if(!proof||proof.seat!==seat.id||proof.room!==this.roomCode||proof.seed!==this.matchSeed||expectedPeer&&proof.peer!==expectedPeer||!this.verifyPractice){
+          this._fail(new Error('Cutter access could not be verified for this room.'));return;
+        }
+        void Promise.resolve(this.verifyPractice(proof)).then(kit=>{
+          if(this._connections.get(connection)!==record)return;
+          if(kit?.id!==PRIVATE_STYLE)throw new Error('Cutter access could not be verified for this room.');
+          this.practiceAdmission=proof;this.practiceKit=kit;this._markConnected();
+        }).catch(()=>{if(this._connections.get(connection)===record)this._fail(new Error('Cutter access could not be verified for this room.'));});
+      }else if(data.ready===true)this._markConnected();
+      return;
+    }
+    if(this.role==='guest'&&!this.connected&&record.loadingPractice&&data.type==='state'&&data.roundId===this.roundId&&
+       Number.isSafeInteger(data.sequence)&&data.sequence>=0){
+      if(record.stateAcks)this._sendTo(connection,{type:'state-ack',roundId:data.roundId,sequence:data.sequence});
       return;
     }
     if (!this.connected || !this._roundStarted || data.roundId !== this.roundId) return;
@@ -711,15 +777,15 @@ export class OnlineSession {
   }
 
   _publishLobby() {
-    if (this.role !== 'host' || this._closed) return;
+    if (this.role !== 'host' || this._closed || this.practicePending) return;
     let lobby = this._lobbyPayload();
     const ready = lobby.connectedHumans === lobby.requiredHumans;
-    if(ready&&!this._balancedRoster){balanceBotCharacters(this.players,Math.random,this.roomConfig?.botCharacters);if(rulesFor(this.gameFormat,this.settings).variant==='raw')for(const p of this.players)p.character='none';this._balancedRoster=true;lobby=this._lobbyPayload();}
+    if(ready&&!this._balancedRoster){balanceBotCharacters(this.players,Math.random,this.roomConfig?.botCharacters);if(rulesFor(this.gameFormat,this.settings).variant==='raw')for(const p of this.players)if(p.id!==this.practiceAdmission?.seat)p.character='none';this._balancedRoster=true;lobby=this._lobbyPayload();}
     if (ready) this._matchmaker?.finish();
     this._startingLobby = ready;
     for (const record of this._connections.values()) {
       if (record.playerId === null) continue;
-      this._sendTo(record.connection, { type: 'welcome', ...lobby, localPlayerId: record.playerId, localTeam: record.playerId % 2, roundId: this.roundId, stateAcks: true, ready });
+      this._sendTo(record.connection, { type: 'welcome', ...lobby, localPlayerId: record.playerId, localTeam: record.playerId % 2, roundId: this.roundId, stateAcks: true, ready, ...(ready&&this.practiceAdmission?{practiceAdmission:this.practiceAdmission}:{}) });
     }
     this._startingLobby = false;
     if (this._closed) return;
@@ -772,7 +838,8 @@ export class OnlineSession {
     const pending = this._pendingJoin;
     this._pendingJoin = null;
     pending?.resolve(this.roomCode);
-    this.onConnected({ ...this._lobbyPayload(), role: this.role, remoteProfile: this.remoteProfile });
+    this.onConnected({ ...this._lobbyPayload(), role: this.role, remoteProfile: this.remoteProfile,
+      ...(this.practiceAdmission?{practiceAdmission:this.practiceAdmission,practiceKit:this.practiceKit}:{}) });
   }
 
   _ensureHeartbeat() {
@@ -792,6 +859,7 @@ export class OnlineSession {
     this._connections.delete(connection);
     clearTimeout(record.timer);
     this.peers.delete(record.playerId);
+    if(record.playerId===this.practiceAdmission?.seat){this.practiceAdmission=null;this.practiceKit=null;}
     this.players = this.players.filter(player => player.id !== record.playerId);
     this.connection = this._connections.keys().next().value || null;
     try { connection.close(); } catch (_) { /* Already closed. */ }

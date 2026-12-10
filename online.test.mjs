@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OnlineSession, normalizeRoomConfig } from './online.js';
 import { Game } from './game.js';
+import kit from './server/practice-kit.mjs';
 
 class Emitter {
   constructor() { this.listeners = new Map(); }
@@ -60,6 +61,7 @@ function peerNetwork() {
       if (!host) throw new Error('Missing host');
       const outgoing = new Connection(options.metadata), incoming = new Connection(options.metadata);
       outgoing.other = incoming; incoming.other = outgoing;
+      outgoing.peer = host.id; incoming.peer = this.id;
       this.connections.push(outgoing); host.connections.push(incoming);
       queueMicrotask(() => {
         host.emit('connection', incoming);
@@ -961,4 +963,46 @@ test('wire snapshots carry one UTF-8 byte leaf and deferred guests consume only 
  const states=network.messages.filter(({wireMessage})=>wireMessage.type==='state');assert.equal(states.length,2);assert.ok(states.every(({wireMessage})=>wireMessage.state.bytes instanceof ArrayBuffer));
  assert.equal(remote.state.players[0].x!==419,true);remote.frameStep(16);await flush();remote.frameStep(32);await flush();assert.equal(remote.state.players[0].x,419);
  const wire=states[0].wireMessage;assert.equal(wire.state.encoding,'rematch-state-utf8-v1');assert.equal(wire.state.players,undefined);
+});
+
+for(const ownerSeat of [0,1])test(`verified Cutter can join a raw room from seat ${ownerSeat} and moves run on the host`,async t=>{
+ const prior=globalThis.Peer;globalThis.Peer=peerNetwork().Peer;
+ const issued=new Map(),ticket='a'.repeat(80),accepted=[];
+ const preparePractice=async scope=>{issued.set(ticket,scope);return {ticket,kit};};
+ const verifyPractice=async proof=>{
+  const scope=issued.get(proof.ticket);
+  return scope?.room===proof.room&&scope?.peer===proof.peer&&scope?.seed===proof.seed?kit:null;
+ };
+ let game;
+ const host=new OnlineSession({preparePractice:ownerSeat===0?preparePractice:undefined,verifyPractice,onConnected(connection){
+  accepted.push(connection);
+  host.startRound();
+  game=new Game(null,{mode:'online',gameFormat:connection.gameFormat,players:connection.players,
+   practiceKit:connection.practiceKit,practiceSeat:connection.practiceAdmission.seat,localPlayerId:0,settings:connection.settings});
+ },onInput:(input,id)=>game.setInput(id,input)});
+ const guest=new OnlineSession({preparePractice:ownerSeat===1?preparePractice:undefined,verifyPractice,onConnected(connection){
+  accepted.push(connection);guest.startRound();
+ }});
+ t.after(()=>{host.close();guest.close();globalThis.Peer=prior;});
+ const code=await host.create('Host',ownerSeat===0?kit.id:'ice','raw-1v1');
+ await guest.join(code,'Guest',ownerSeat===1?kit.id:'ice');await flush();
+ assert.equal(accepted.length,2);
+ assert.ok(accepted.every(c=>c.practiceAdmission.seat===ownerSeat&&c.practiceKit===kit));
+ assert.equal(game.state.players[1-ownerSeat].character,'none');
+ const cutter=game.state.players[ownerSeat];game.state.kickoff=null;giveBall(game,cutter);
+ if(ownerSeat===0)game.setInput(0,{skill:1,aim:{x:1130,y:350}});
+ else {guest.sendInput({skill:1,aim:{x:70,y:350}});await flush();}
+ for(let i=0;i<46;i++)game.update(.03);
+ assert.equal(cutter.shotsTaken,1);
+});
+
+test('a peer claiming Cutter without a valid room ticket is excluded before the roster is published',async t=>{
+ const prior=globalThis.Peer;globalThis.Peer=peerNetwork().Peer;
+ const host=new OnlineSession({verifyPractice:async()=>null});
+ const guest=new OnlineSession({preparePractice:async()=>({ticket:'a'.repeat(80),kit})});
+ t.after(()=>{host.close();guest.close();globalThis.Peer=prior;});
+ const room=await host.create('Host','ice');
+ await assert.rejects(guest.join(room,'Pretender',kit.id),/could not be verified/);
+ assert.equal(host.players.length,1);
+ assert.equal(host.practiceKit,null);
 });

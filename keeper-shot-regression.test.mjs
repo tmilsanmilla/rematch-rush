@@ -1,7 +1,7 @@
 import {giveBall} from './test-fixtures.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Game, MOTION_PACE} from './game.js';
+import {Game, MOTION_PACE, keeperSaveChance} from './game.js';
 
 function match(team=0,options={}){
  const game=new Game(null,{mode:'online',localTeam:team,...options});game.state.kickoff=null;
@@ -65,7 +65,7 @@ for(const team of [0,1]){
   for(const [label,distance] of [['close',180],['half',530],['far',900]]){
    let goals=0;
    for(let i=0;i<100;i++){
-    const {game,player}=match(team),goalX=team?70:1130;
+    const {game,player}=match(team,{keeperRandom:()=>((i*37)%100+.5)/100}),goalX=team?70:1130;
     Object.assign(player,{x:goalX+(team?distance:-distance),y:350,aim:{x:goalX,y:350}});giveBall(game,player);
     random((i+.5)/100,()=>game.kick(player,80,{angle:team?Math.PI:0}));
     for(let tick=0;tick<500&&game.state.phase==='play'&&typeof game.state.ball.owner!=='string';tick++)game.update(.005);
@@ -99,11 +99,11 @@ test('the replay includes the three-second lead-in and final shot at real speed'
  const mate=game.state.players[2];Object.assign(mate,{x:500,y:350});Object.assign(player,{x:650,y:350});game.state.players.filter(p=>p.team===1).forEach(p=>Object.assign(p,{y:580,stun:100}));
  giveBall(game,mate);game.pass(mate,player);const earlierPass=game.state.elapsed;advance(game,.3);assert.equal(game.hasBall(player),true);advance(game,.16);
  Object.assign(player,{x:880,y:350,aim:{x:1130,y:280}});
- game.state.keepers[1].y=800;const release=game.state.elapsed;
+ game.state.keepers[1].y=800;const release=game.replayClock;
  random(0,()=>game.kick(player,80,{angle:Math.atan2(-70,250)}));
  for(let i=0;i<400&&game.state.phase==='play';i++)game.update(.005);
- assert.equal(game.state.score[0],1);assert.ok(release>earlierPass);assert.ok(game.goalReplay[0].at<.11);assert.ok(game.goalReplay.some(frame=>Math.abs(frame.at-release)<.11));
- assert.ok(game.state.replayDuration<=12.5);assert.ok(game.state.replayDuration>=6);
+ assert.equal(game.state.score[0],1);assert.ok(release>earlierPass);assert.ok(Math.abs(game.state.replayStart-(release-3))<1e-8);assert.ok(game.goalReplay.some(frame=>Math.abs(frame.at-release)<1e-8));
+ assert.ok(Math.abs(game.state.replayDuration-(game.goalReplay.at(-1).at-release+3))<1e-8);
  const guest=new Game(null,{mode:'guest'});guest.importState(game.exportState());assert.deepEqual(guest.goalReplay,game.goalReplay);assert.equal(guest.state.replayDuration,game.state.replayDuration);
 });
 
@@ -139,5 +139,35 @@ test('a kick at the goal line still crosses into the intended net',()=>{
   game.updateBall(.016);
   assert.equal(game.state.score[team],1);
   assert.equal(game.state.score[1-team],0);
+ }
+});
+
+test('keeper saves are symmetric, favor long attempts, and improve against tight angles',()=>{
+ for(const team of [0,1]){
+  const origin=(distance,y)=>({x:team?1130-distance:70+distance,y});
+  const rates=[60,250,530,900].map(distance=>keeperSaveChance(origin(distance,350),team,75));
+  assert.ok(rates[0]<.1&&rates[1]>rates[0]&&rates[2]>.8&&rates[3]>rates[2],JSON.stringify(rates));
+  assert.ok(keeperSaveChance(origin(60,445),team,75)>rates[0]+.2);
+ }
+ const {game,player}=match(0);
+ const keeper=game.state.keepers[1];
+ let rolls=0;game.options.keeperRandom=()=>{rolls++;return .6;};
+ Object.assign(player,{x:1060,y:350});
+ giveBall(game,player);
+ game.kick(player,75,{angle:0});
+ Object.assign(game.state.ball,{x:keeper.x,y:keeper.y,lastKickAgo:.3});
+ assert.equal(game.tryKeeperSave(keeper),false);
+ assert.equal(game.tryKeeperSave(keeper),false);
+ assert.equal(rolls,1,'one chance per shot, regardless of collision samples');
+});
+
+test('a loose ball is collected by the nearest eligible player for either team even just after a pass',()=>{
+ for(const team of [0,1]){
+  const {game,player,enemy}=match(team);
+  Object.assign(player,{x:610,y:350});
+  Object.assign(enemy,{x:618,y:350,stun:0});
+  Object.assign(game.state.ball,{owner:null,x:607,y:350,z:0,vx:150,vy:0,pickupDelay:.1,lastTouch:enemy.id});
+  game.update(.005);
+  assert.equal(game.state.ball.owner,player.id);
  }
 });

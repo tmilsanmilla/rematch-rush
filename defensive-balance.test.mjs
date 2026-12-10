@@ -55,7 +55,7 @@ test('both kickoff directions produce a defensive contest before a straight run 
 });
 
 function flight(team,{distance,targetY,power=80}) {
- const game=new Game(null,{mode:'online',localTeam:1-team}); game.state.kickoff=null;
+ const game=new Game(null,{mode:'online',localTeam:1-team,keeperRandom:()=>.5}); game.state.kickoff=null;
  const p=game.state.players[team],enemy=game.state.players[1-team],goal=team?70:1130;
  Object.assign(enemy,{x:600,y:600,stun:100}); Object.assign(p,{x:goal+(team?distance:-distance),y:350,aim:{x:goal,y:targetY}});
  giveBall(game,p); game.kick(p,power,{angle:Math.atan2(targetY-350,goal-p.x)});

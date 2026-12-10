@@ -35,3 +35,26 @@ test('November keeper receipts retain their original XP and pinned simulation af
   assert.equal(createHash('sha256').update(await readFile(new URL(name,root))).digest('hex'),hash);
  }
 });
+
+test('both December 6 engines still settle in-progress public and Cutter rounds from their exact pinned source',async()=>{
+ const root=new URL('./server/legacy-chameleon-20261206/',import.meta.url);
+ const manifest=JSON.parse(await readFile(new URL('manifest.json',root)));
+ assert.equal(manifest.source,'6e20bc17282594a22e3748e0be6dda025bcf83fb');
+ for(const [file,hash] of Object.entries(manifest.files)){
+  assert.equal(createHash('sha256').update(await readFile(new URL(file,root))).digest('hex'),hash);
+ }
+ const {Game}=await import(new URL('game.js',root));
+ const {default:kit}=await import(new URL('practice-kit.mjs',root));
+ const seed='bb'.repeat(16),format='bot-standard';
+ for(const privateKit of [null,kit]){
+  const g=new Game(null,{mode:'bot',gameFormat:format,seed,recordAudit:true,practiceKit:privateKit,character:privateKit?.id||'none'});
+  const players=g.state.players.map(({id,team,character,name,isBot,dlsi,flow})=>({id,team,character,name,isBot,dlsi,flow}));
+  for(let i=0;i<360;i++){
+   if(i%30===0)g.setInput(0,{keys:{d:i<160},...(privateKit?{skill:1}:{}),aim:{x:1130,y:350}});
+   g.update(1/30);
+  }
+  const result=replayMatch({engine:g.audit.engine,format,seed,players,localPlayerId:0,settings:{duration:300}},g.audit,{wallSeconds:12,outcome:'opponent-left'});
+  assert.deepEqual(result.score,g.state.score);
+  assert.deepEqual(result.stats,g.localPlayer().stats);
+ }
+});

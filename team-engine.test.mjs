@@ -71,7 +71,7 @@ test('Butterfly counter bonuses do not stack and Emperor power follows his curre
 });
 
 test('special chip flight keeps its pace, is serializable, and still permits a direct keeper save',()=>{
- const game=match('standard-1v1'),p=game.localPlayer();Object.assign(p,{x:700,y:350,aim:{x:1130,y:350}});giveBall(game,p);
+ const game=match('standard-1v1'),p=game.localPlayer();game.options.keeperRandom=()=>0;Object.assign(p,{x:700,y:350,aim:{x:1130,y:350}});giveBall(game,p);
  game.kick(p,10,{air:true,accuracy:1,unstoppableAir:true,noFrictionFor:Infinity,topspin:1.8,savePower:98});const speed=Math.hypot(game.state.ball.vx,game.state.ball.vy);
  assert.equal(game.state.ball.hadAirtime,true);assert.equal(game.state.ball.unstoppableAir,true);assert.equal(game.exportState().ball.noFrictionFor,3600);
  game.updateBall(.01);assert.equal(Math.hypot(game.state.ball.vx,game.state.ball.vy),speed);advance(game,.65);assert.equal(game.state.ball.owner,'k1');assert.deepEqual(game.state.score,[0,0]);
