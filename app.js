@@ -5,7 +5,7 @@ import {accountSettings,AVATAR_COLORS,AVATAR_FONTS,normaliseProgress,levelProgre
 import { MATCH_RULES, ONLINE_FORMATS, rulesFor } from './match-rules.js?v=2';
 import { Game, ACTION_COOLDOWNS } from './game.js?v=33';
 import { ROSTER, getSkills } from './characters.js?v=15';
-import { OnlineSession } from './online.js?v=22';
+import { OnlineSession } from './online.js?v=23';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -394,7 +394,11 @@ function newOnlineSession() {
       }
     },
   });
-  session.selectedCosmetics=profile.cosmetics;session.selectedCareer=profile.career;session.selectedFlow=profile.flow;session.selectedVariants=selectedVariants(profile,profile.equipped);online = session;
+  session.selectedCosmetics=profile.cosmetics;
+  session.selectedCareer=profile.career;
+  session.selectedFlow=profile.flow;
+  session.selectedVariants=selectedVariants(profile,equippedStyle());
+  online = session;
   return session;
 }
 async function createRoom() {

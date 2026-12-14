@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { OnlineSession, normalizeRoomConfig } from './online.js';
 import { Game } from './game.js';
 import kit from './server/practice-kit.mjs';
+import {MATCH_RULES,ONLINE_FORMATS} from './match-rules.js';
+import {createGameService} from './server/game-service.mjs';
 
 class Emitter {
   constructor() { this.listeners = new Map(); }
@@ -1005,4 +1007,145 @@ test('a peer claiming Cutter without a valid room ticket is excluded before the 
  await assert.rejects(guest.join(room,'Pretender',kit.id),/could not be verified/);
  assert.equal(host.players.length,1);
  assert.equal(host.practiceKit,null);
+});
+
+async function queuedGuestCutter(t,format){
+ const {add,events,sessions}=queueHarness(t);
+ const proofs=new Map(), owner=crypto.randomUUID(), starts=[];
+ const read=proof=>{
+  const record=proofs.get(proof.id);
+  return record&&['room','peer','seed','hash'].every(key=>record[key]===proof[key])?owner:null;
+ };
+ // Exercise the actual ticket and account match checks, with no external account or DB.
+ const service=createGameService({
+  readPracticeTicket:read,
+  transaction:(actor,work)=>work({actor,privatePractice:actor===owner,now:async()=>100,
+   ban:async()=>null,isAdmin:async()=>false,profile:async()=>({}),
+   savePracticeTicket:async proof=>proofs.set(proof.id,proof),practiceTicket:read,
+   operation:async()=>null,saveOperation:async()=>{},saveProfile:async()=>{},abandonActive:async()=>{},
+   startMatch:async match=>starts.push(match),
+  }),
+ });
+ const count=MATCH_RULES[format].humans, pending=[];
+ for(let i=0;i<count;i++){
+  const session=add(),isOwner=i===count-1;
+  if(isOwner){
+   // An older client may send the public character’s previous selections.
+   session.selectedVariants={moves:[true,false,true],awakening:true};
+   session.preparePractice=async scope=>({...await service.run(owner,'practice-ticket',scope),kit});
+  }
+  session.verifyPractice=async proof=>await service.verifyPracticePeer(proof)?kit:null;
+  pending.push(session.queue('Player '+i,isOwner?kit.id:'none',format));
+  await settleQueue();
+ }
+ await Promise.all(pending);
+ await settleQueue();
+ const host=sessions[0],guest=sessions.at(-1),seat=guest.localPlayerId;
+ assert.equal(host.role,'host');
+ assert.equal(guest.role,'guest');
+ assert.ok(seat>0);
+ const games=events.map(({connected},index)=>{
+  assert.equal(connected.length,1);
+  const c=connected[0];
+  assert.equal(c.practiceAdmission.seat,seat);
+  assert.equal(c.practiceAdmission.peer,guest.peer.id);
+  assert.equal(c.practiceAdmission.seed,host.matchSeed);
+  assert.equal(c.practiceAdmission.room,host.roomCode);
+  const g=new Game(null,{...c,mode:index?'guest':'online',practiceSeat:seat,
+    onInput:input=>sessions[index].sendInput(input)});
+  assert.equal(g.privateStyle(g.state.players[seat]),kit);
+  assert.equal(g.privateStyle(g.localPlayer()),index===count-1?kit:null);
+  return g;
+ });
+ for(const [i,g] of games.entries()){
+  await service.run(i===count-1?owner:crypto.randomUUID(),'start',{
+   matchId:crypto.randomUUID(),operationId:crypto.randomUUID(),engine:g.engineVersion,format,
+   localPlayerId:g.localPlayerId,character:g.localPlayer().character,players:g.state.players,
+   seed:host.matchSeed,practiceAdmission:sessions[i].practiceAdmission});
+ }
+ assert.equal(starts.length,count);
+ const sim=games[0],remote=games.at(-1),cutter=sim.state.players[seat];
+ host.onInput=(input,id)=>sim.setInput(id,input);
+ guest.deferStateDecoding=true;
+ guest.onState=(state,ack)=>remote.receiveState(state,ack);
+ sim.state.kickoff=null;
+ const sync=async()=>{assert.equal(host.sendState(sim.exportState()),true);await flush();};
+ const advance=async steps=>{
+  await flush();
+  for(let i=0;i<steps;i++)sim.update(.01);
+  await sync();
+ };
+ return {sim,remote,cutter,seat,sync,advance};
+}
+
+for (const format of ONLINE_FORMATS) test(`matchmaking ${format}: non-host Cutter starts with the assigned seat, fires and receives the host result`,async t=>{
+ const {sim,remote,cutter,seat,sync,advance}=await queuedGuestCutter(t,format);
+ if(sim.state.penalty)Object.assign(sim.state.penalty,{turnTeam:1,shooterId:seat,defenderId:0,phase:'ready'});
+ giveBall(sim,cutter);
+ await sync();
+ assert.equal(remote.skillsFor(remote.localPlayer())[0].name,'Earned Respect');
+ assert.equal(remote.useSkill(1),true);
+ await advance(140);
+ assert.equal(cutter.shotsTaken,1);
+ assert.equal(remote.localPlayer().shotsTaken,1);
+ assert.equal(remote.localPlayer().cooldowns[0],cutter.cooldowns[0]);
+ assert.equal(sim.localPlayer().shotsTaken,0);
+});
+
+test('queued guest can clear through a dribble, retrieve a loose ball and awaken on the host',async t=>{
+ const {sim,remote,cutter,seat,sync,advance}=await queuedGuestCutter(t,'standard-1v1');
+ const rival=sim.localPlayer();
+ Object.assign(cutter,{x:790,y:350});
+ Object.assign(rival,{x:572,y:350,dribble:2,invincible:2});
+ giveBall(sim,rival);
+ await sync();
+ assert.equal(remote.useSkill(2),true);
+ await advance(53);
+ assert.equal(sim.state.ball.lastTouch,seat);
+ assert.equal(remote.state.ball.lastKickTeam,cutter.team);
+ assert.ok(remote.localPlayer().cooldowns[1]>44);
+ sim.resetKickoff(cutter.team);
+ sim.state.kickoff=null;
+ Object.assign(sim.state.ball,{x:440,y:260});
+ await sync();
+ assert.equal(remote.useSkill(3),true);
+ await advance(100);
+ assert.equal(remote.state.ball.owner,null);
+ await advance(1);
+ assert.equal(sim.state.ball.owner,seat);
+ assert.equal(remote.state.ball.owner,seat);
+ cutter.awakeningCharge=100;
+ await sync();
+ assert.equal(remote.useAwakening(),true);
+ await advance(225);
+ assert.equal(remote.localPlayer().awakened,true);
+ assert.equal(sim.localPlayer().awakened,false);
+ assert.equal(remote.useSkill(2),true);
+ await advance(5);
+ assert.equal(cutter.privatePractice.route.kind,'scissor');
+ assert.equal(remote.localPlayer().privatePractice.route.kind,'scissor');
+});
+
+test('a queued teammate can trigger Chemist Cutter and choose the potion from the guest client',async t=>{
+ const {sim,remote,cutter,seat,sync,advance}=await queuedGuestCutter(t,'standard-2v2');
+ const mate=sim.state.players.find(p=>p.team===cutter.team&&p.id!==seat);
+ Object.assign(cutter,{x:815,y:350});
+ Object.assign(mate,{x:230,y:350});
+ for(const opponent of sim.state.players)if(opponent.team!==cutter.team)opponent.y=550;
+ giveBall(sim,cutter);
+ await sync();
+ assert.equal(remote.useSkill(2),true);
+ await advance(106);
+ assert.equal(remote.state.ball.pass.targetId,mate.id);
+ await advance(65);
+ assert.equal(remote.state.ball.owner,mate.id);
+ assert.equal(remote.skillsFor(remote.localPlayer())[1].name,'Chemist Cutter');
+ assert.equal(remote.useSkill(2),true);
+ await advance(305);
+ assert.equal(kit.choiceOpen(remote),true);
+ assert.equal(remote.useSkill(3),true);
+ await advance(155);
+ assert.equal(remote.state.ball.owner,seat);
+ assert.ok(sim.localPlayer().practiceDown>1.8);
+ assert.ok(remote.state.players[0].practiceDown>1.8);
 });

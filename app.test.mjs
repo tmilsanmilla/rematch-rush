@@ -64,7 +64,9 @@ function appHarness(savedProfile={money:500}) {
   const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8').replace(/^import .*;\n/gm, '');
   runInNewContext(`${source}\nglobalThis.uiHarness = { spin,spinFlow,settleRound,setReceipt(value){roundReceipt=value;},getProfile(){return profile;}, updateHUD, renderPlaybook, spinRarity, SPIN_ODDS, GAME_FORMATS, newOnlineSession, matchEnded, updateRematchStatus, setGame(value) { game = value; currentScreen = 'game'; }, setLocalTeam(value) { localTeam = value; localPlayerId = value; }, setLocalPlayerId(value) { localPlayerId = value; }, resetHUD() { hudSignature = null; } };`, context);
   return {
-    ...context.uiHarness, node, sessions, games,storageWrites,accountMutations,accountChange:value=>{accountModel=value.account;accountNotification(value);},
+    ...context.uiHarness, node, sessions, games,storageWrites,accountMutations,
+    equipPrivateStyle() { runInNewContext("privatePractice={id:'cutter'};practiceEquipped=true",context); },
+    accountChange:value=>{accountModel=value.account;accountNotification(value);},
     key(key) { windowListeners.get('keydown')({key,target:{tagName:'BODY'},preventDefault(){},stopImmediatePropagation(){}}); },
     click(action, key, detail = 0, character, format, spin) {
       const button = { dataset: { action, key, character, format, spin } };
@@ -736,4 +738,20 @@ test('guest settlement saves earned XP and preserves device money',async()=>{
 test('Settings and How to Play expose only the fixed Rematch problem-report URL, with no account details or provider selector',()=>{
  const app=appHarness({name:'Private player',money:999});
  for(const action of ['settings','help']){app.click(action);const html=app.node('#modal-content').innerHTML,match=html.match(/<a[^>]*href="([^"]+)"[^>]*>Report a problem/);assert.ok(match);const url=new URL(match[1]);assert.equal(url.href,'https://pixel-pulse-websites.vercel.app/report?site=rematch-rush');assert.deepEqual([...url.searchParams.keys()],['site']);assert.match(match[0],/rel="noopener noreferrer"/);assert.doesNotMatch(match[1],/Private|user|email|token|cookie|role|time/);}
+});
+
+test('the matchmaking card sends the selected private style without the previous public DLSI loadout',()=>{
+ const app=appHarness();
+ const profile=normaliseProgress({equipped:'powershooter',unlocked:['powershooter'],
+  characters:{powershooter:{goals:30,points:300}},dlsi:{powershooter:{moves:[true],awakening:true}}});
+ app.accountChange({account:{accountId:randomUUID(),profile},pending:false});
+ app.click('queue-online',undefined,0,undefined,'standard-1v1');
+ assert.equal(app.sessions[0].selectedVariants.moves[0],true);
+ app.click('cancel-queue');
+ app.equipPrivateStyle();
+ app.click('queue-online',undefined,0,undefined,'standard-1v1');
+ assert.equal(app.sessions[1].queued[1],'cutter');
+ assert.deepEqual(app.sessions[1].selectedVariants,selectedVariants(profile,'cutter'));
+ assert.equal(app.getProfile().equipped,'powershooter');
+ assert.equal(selectedVariants(app.getProfile(),'powershooter').awakening,true);
 });

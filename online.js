@@ -52,6 +52,9 @@ function loadPeerLibrary() {
 }
 
 function profile(username, character, dlsi, flow, cosmetics, career) {
+  // The private kit has no DLSI variants. Also normalize incoming rosters
+  // from clients that sent the owner's last public loadout with this seat.
+  if (character === PRIVATE_STYLE) dlsi = null;
   return {
     cosmetics:cosmeticLoadout(cosmetics),career:{goals:Number.isSafeInteger(career?.goals)?Math.max(0,Math.min(1000000000,career.goals)):0,assists:Number.isSafeInteger(career?.assists)?Math.max(0,Math.min(1000000000,career.assists)):0},
     flow:FLOW_IDS.includes(flow)?flow:'none',
